@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Penalty Pulse | Gaming Universe</title>
+    <link rel="stylesheet" href="./css/main.css?v=typography-v3" />
+    <link rel="stylesheet" href="./css/penalty-shootout.css?v=ps-2" />
+    <script src="./js/session.js?v=typography-v3"></script>
+</head>
+<body class="ps-page">
+
+    <!-- GLOBAL GAMING UNIVERSE NAVIGATION -->
+    <header class="main-navigation" role="banner">
+        <a href="./index.html" class="brand" aria-label="Gaming Universe Home">
+            <span class="brand-controller" aria-hidden="true">
+                <span class="controller-body">
+                    <span class="controller-stick controller-stick-left"></span>
+                    <span class="controller-stick controller-stick-right"></span>
+                    <span class="controller-dpad"></span>
+                    <span class="controller-buttons">
+                        <span></span><span></span><span></span><span></span>
+                    </span>
+                </span>
+            </span>
+            <span class="brand-name">GAMING <strong>UNIVERSE</strong></span>
+        </a>
+
+        <div class="navigation-search" role="search">
+            <input id="game-search" type="search" placeholder="SEARCH GAMES" autocomplete="off" aria-label="Search games" />
+            <div id="game-search-results" class="game-search-results" hidden></div>
+        </div>
+
+        <nav class="navigation-links" aria-label="Main Navigation">
+            <a href="./index.html" class="navigation-link">HOME</a>
+            <a href="./penalty-shootout.html" class="navigation-link active" aria-current="page">PENALTY</a>
+            <a href="#" class="navigation-link" id="nav-leaderboard-btn">LEADERBOARD</a>
+        </nav>
+
+        <div class="navigation-player" id="player-menu-button" role="button" tabindex="0" aria-label="Open account panel">
+            <span class="player-status" id="ps-player-status" aria-hidden="true"></span>
+            <span class="player-name" id="ps-player-name">GUEST</span>
+        </div>
+    </header>
+
+    <!-- GAMING UNIVERSE IDENTITY / AUTH MODAL -->
+    <div class="auth-overlay" id="auth-overlay" aria-hidden="true" hidden>
+        <section class="auth-panel" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+            <button class="auth-close-button" id="auth-close-button" type="button" aria-label="Close account panel">×</button>
+            <span class="auth-kicker">GAMING UNIVERSE IDENTITY</span>
+            <h2 id="auth-title">ENTER THE <span>UNIVERSE</span></h2>
+            <p class="auth-message" id="auth-message" aria-live="polite"></p>
+            <div id="auth-view"></div>
+            <div class="auth-navigation" id="auth-navigation"></div>
+        </section>
+    </div>
+
+    <!-- ZERO-SCROLL GAME VIEWPORT -->
+    <main class="ps-viewport" id="ps-viewport">
+
+        <!-- SCREEN 1: MAIN MENU -->
+        <section id="screen-menu" class="ps-screen active" aria-label="Main Menu">
+            <div class="ps-menu-card">
+                <div class="ps-menu-hero">
+                    <h1>PENALTY <span>PULSE</span></h1>
+                    <p class="ps-subtitle">32 FIFA Nations • Active Stars &amp; Retired Legends • Skill-Based Spot Kicks</p>
+                </div>
+
+                <div class="ps-mode-grid">
+                    <button type="button" class="ps-mode-btn ps-mode-quick" id="btn-mode-quick">
+                        <span class="ps-mode-badge">SINGLE MATCH</span>
+                        <strong>QUICK MATCH</strong>
+                        <span class="ps-mode-desc">Select your nation &amp; opponent. 5-kick shootout + sudden death.</span>
+                    </button>
+
+                    <button type="button" class="ps-mode-btn ps-mode-wc" id="btn-mode-wc">
+                        <span class="ps-mode-badge">R32 KNOCKOUT</span>
+                        <strong>WORLD CUP</strong>
+                        <span class="ps-mode-desc">Pick your nation &amp; enter a seeded 32-team bracket from R32 to the Final.</span>
+                    </button>
+                </div>
+
+                <div class="ps-resume-banner" id="wc-resume-banner" hidden>
+                    <div class="ps-resume-info">
+                        <span id="wc-resume-flag"></span>
+                        <div>
+                            <strong id="wc-resume-title">WORLD CUP IN PROGRESS</strong>
+                            <small id="wc-resume-sub">Round of 16</small>
+                        </div>
+                    </div>
+                    <button type="button" class="ps-btn-sm ps-btn-accent" id="btn-resume-wc">RESUME CUP</button>
+                </div>
+
+                <div class="ps-menu-footer">
+                    <button type="button" class="ps-tool-btn" id="btn-open-stats">CAREER STATS</button>
+                    <button type="button" class="ps-tool-btn" id="btn-open-db">TEAMS</button>
+                    <button type="button" class="ps-tool-btn" id="btn-open-rules">HOW TO PLAY</button>
+                    <button type="button" class="ps-tool-btn" id="btn-sound-toggle" aria-pressed="false">SOUND: ON</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- SCREEN 2: NATION SELECTION (QUICK MATCH & WORLD CUP) -->
+        <section id="screen-quick-setup" class="ps-screen" aria-label="Team Selection">
+            <div class="ps-setup-bar">
+                <button type="button" class="ps-back-btn" id="btn-quick-back">← MENU</button>
+                <div class="ps-step-tabs" id="setup-step-tabs" role="tablist">
+                    <button type="button" class="ps-step-tab active" id="tab-pick-player" data-pick-side="player">1. YOUR NATION</button>
+                    <button type="button" class="ps-step-tab" id="tab-pick-ai" data-pick-side="ai">2. OPPONENT</button>
+                </div>
+                <div class="ps-wc-pick-banner" id="wc-pick-banner" hidden>
+                    <span>SELECT NATION FOR WORLD CUP</span>
+                </div>
+                <div class="ps-diff-select-wrap" id="quick-diff-wrap">
+                    <label for="quick-ai-diff">AI</label>
+                    <select id="quick-ai-diff" aria-label="AI Difficulty">
+                        <option value="auto">By FIFA Rank</option>
+                        <option value="casual">Casual</option>
+                        <option value="pro">Pro</option>
+                        <option value="legend">Legend</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="ps-nations-grid" id="quick-nations-grid" role="listbox" aria-label="Select Nation"></div>
+
+            <div class="ps-matchup-footer" id="setup-matchup-footer">
+                <div class="ps-matchup-side" id="quick-preview-player"></div>
+                <div class="ps-matchup-vs" id="quick-matchup-vs">
+                    <span>VS</span>
+                    <small id="quick-diff-readout">AI: 72%</small>
+                </div>
+                <div class="ps-matchup-side ps-matchup-right" id="quick-preview-ai"></div>
+                <button type="button" class="ps-kickoff-btn" id="btn-start-quick">KICK OFF ↗</button>
+            </div>
+        </section>
+
+        <!-- SCREEN 3: WORLD CUP R32 KNOCKOUT HUB (ZERO-SCROLL) -->
+        <section id="screen-world-cup" class="ps-screen" aria-label="World Cup Bracket">
+            <div class="ps-wc-top">
+                <button type="button" class="ps-back-btn" id="btn-wc-back">← MENU</button>
+                <div class="ps-wc-stage-pills" id="wc-stage-tabs" role="tablist"></div>
+                <div class="ps-wc-player-chip" id="wc-player-chip"></div>
+            </div>
+
+            <div class="ps-wc-bracket-panel" id="wc-bracket-panel"></div>
+
+            <div class="ps-wc-spotlight" id="wc-spotlight"></div>
+        </section>
+
+        <!-- SCREEN 4: ACTIVE PENALTY SHOOTOUT ARENA (ZERO-SCROLL) -->
+        <section id="screen-match" class="ps-screen" aria-label="Penalty Shootout Arena">
+            <!-- CLASSIC INTERNATIONAL BROADCAST SCOREBOARD -->
+            <header class="ps-scoreboard">
+                <div class="ps-sb-team ps-sb-left">
+                    <span class="ps-sb-flag" id="sb-player-flag"></span>
+                    <div class="ps-sb-meta">
+                        <div class="ps-sb-title-row">
+                            <strong id="sb-player-code">ARG</strong>
+                        </div>
+                        <div class="ps-sb-dots" id="sb-player-dots"></div>
+                    </div>
+                </div>
+
+                <div class="ps-sb-center">
+                    <span class="ps-sb-stage" id="sb-stage-label">QUICK MATCH</span>
+                    <div class="ps-sb-score">
+                        <span id="sb-player-score">0</span>
+                        <span class="ps-sb-sep">:</span>
+                        <span id="sb-ai-score">0</span>
+                    </div>
+                    <span class="ps-sb-round" id="sb-round-label">PEN 1/5</span>
+                </div>
+
+                <div class="ps-sb-team ps-sb-right">
+                    <div class="ps-sb-meta">
+                        <div class="ps-sb-title-row">
+                            <strong id="sb-ai-code">FRA</strong>
+                        </div>
+                        <div class="ps-sb-dots" id="sb-ai-dots"></div>
+                    </div>
+                    <span class="ps-sb-flag" id="sb-ai-flag"></span>
+                </div>
+            </header>
+
+            <!-- STADIUM CANVAS STAGE -->
+            <div class="ps-arena-wrap" id="ps-arena-wrap">
+                <canvas id="ps-canvas"></canvas>
+                <div class="ps-slowmo-badge" id="ps-slowmo-badge" hidden>SLOW MOTION</div>
+                <div class="ps-call-banner" id="ps-call-banner" hidden>
+                    <strong id="ps-call-main">GOAL!</strong>
+                    <span id="ps-call-sub">TOP RIGHT CORNER</span>
+                </div>
+            </div>
+
+            <!-- BOTTOM PLAYER INTRO + CONTROLS DOCK -->
+            <footer class="ps-controls-dock">
+                <div class="ps-taker-card" id="ps-taker-card">
+                    <div class="ps-taker-shirt" id="ps-taker-shirt">
+                        <span class="ps-shirt-name" id="ps-shirt-name">MESSI</span>
+                        <strong class="ps-shirt-num" id="ps-shirt-num">10</strong>
+                    </div>
+                    <div class="ps-taker-info">
+                        <div class="ps-taker-top">
+                            <span class="ps-taker-flag" id="ps-taker-flag"></span>
+                            <strong id="ps-taker-name">Lionel Messi</strong>
+                        </div>
+                        <div class="ps-taker-sub">
+                            <span class="ps-pen-pill" id="ps-taker-ratings">PEN 95</span>
+                        </div>
+                        <div class="ps-gk-line" id="ps-gk-line">GK: Emiliano Martínez (92)</div>
+                    </div>
+                </div>
+
+                <!-- SHOOTING CONTROLS -->
+                <div class="ps-action-panel" id="ps-shoot-controls">
+                    <div class="ps-meter-wrap">
+                        <div class="ps-meter-head">
+                            <span class="ps-meter-title">SHOT POWER</span>
+                            <span class="ps-power-pill" id="ps-power-readout">0%</span>
+                        </div>
+                        <div class="ps-power-gauge" id="ps-power-track">
+                            <div class="ps-power-weak"></div>
+                            <div class="ps-power-perfect" id="ps-power-perfect"></div>
+                            <div class="ps-power-over" id="ps-power-over"></div>
+                            <div class="ps-power-fill" id="ps-power-fill"></div>
+                            <div class="ps-power-ticks" aria-hidden="true">
+                                <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+                            </div>
+                            <div class="ps-power-needle" id="ps-power-needle"></div>
+                        </div>
+                    </div>
+                    <button type="button" class="ps-shoot-btn" id="btn-shoot-hold">SHOOT</button>
+                </div>
+
+                <!-- GOALKEEPING CONTROLS (TIME METER ONLY — TAP GOAL TO DIVE) -->
+                <div class="ps-action-panel ps-gk-panel" id="ps-gk-controls" hidden>
+                    <div class="ps-gk-prompt">
+                        <div class="ps-gk-head">
+                            <strong>TAP GOAL TO DIVE</strong>
+                            <span id="ps-gk-timer-label">3.2s</span>
+                        </div>
+                        <div class="ps-gk-timer-track">
+                            <div class="ps-gk-timer-fill" id="ps-gk-timer-fill"></div>
+                        </div>
+                    </div>
+                </div>
+            </footer>
+        </section>
+
+        <!-- SCREEN 5: MATCH RESULT MODAL (ZERO-SCROLL) -->
+        <section id="screen-result" class="ps-screen" aria-label="Match Result">
+            <div class="ps-result-card">
+                <div class="ps-res-header">
+                    <span class="ps-result-kicker" id="res-kicker">FULL TIME</span>
+                    <h2 id="res-headline">VICTORY!</h2>
+                </div>
+
+                <div class="ps-result-scoreboard">
+                    <div class="ps-res-side">
+                        <span id="res-player-flag"></span>
+                        <strong id="res-player-name">ARGENTINA</strong>
+                        <small id="res-player-tag">YOU</small>
+                    </div>
+                    <div class="ps-res-score-box">
+                        <span id="res-player-score">5</span>
+                        <small>:</small>
+                        <span id="res-ai-score">4</span>
+                    </div>
+                    <div class="ps-res-side">
+                        <span id="res-ai-flag"></span>
+                        <strong id="res-ai-name">FRANCE</strong>
+                        <small id="res-ai-tag">CPU</small>
+                    </div>
+                </div>
+
+                <div class="ps-res-timeline" id="res-timeline"></div>
+
+                <div class="ps-res-badges" id="res-badges"></div>
+
+                <div class="ps-res-actions">
+                    <button type="button" class="ps-kickoff-btn" id="btn-res-primary">CONTINUE</button>
+                    <button type="button" class="ps-tool-btn" id="btn-res-menu">MAIN MENU</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- SCREEN 6: CAREER STATS (ZERO-SCROLL) -->
+        <section id="screen-stats" class="ps-screen" aria-label="Career Statistics">
+            <div class="ps-panel-card">
+                <div class="ps-panel-head">
+                    <button type="button" class="ps-back-btn" id="btn-stats-back">← MENU</button>
+                    <h2>CAREER <span>STATISTICS</span></h2>
+                    <span class="ps-sync-pill" id="stats-sync-pill">GUEST (LOCAL)</span>
+                </div>
+                <div class="ps-stats-kpis" id="stats-kpis"></div>
+                <div class="ps-stats-players-wrap">
+                    <div class="ps-stats-subhead">
+                        <strong>PLAYER PENALTY PERFORMANCE</strong>
+                        <div class="ps-pager">
+                            <button type="button" class="ps-btn-sm" id="btn-stats-prev">‹</button>
+                            <span id="stats-page-label">1 / 1</span>
+                            <button type="button" class="ps-btn-sm" id="btn-stats-next">›</button>
+                        </div>
+                    </div>
+                    <div class="ps-stats-table" id="stats-player-table"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- SCREEN 7: 32 NATIONS & 352 PLAYERS DATABASE EXPLORER (ZERO-SCROLL) -->
+        <section id="screen-database" class="ps-screen" aria-label="Player and Country Database">
+            <div class="ps-panel-card">
+                <div class="ps-panel-head">
+                    <button type="button" class="ps-back-btn" id="btn-db-back">← MENU</button>
+                    <h2>FIFA 32 <span>DATABASE</span></h2>
+                    <span class="ps-sync-pill" id="db-snapshot-pill">2026-11-25</span>
+                </div>
+                <div class="ps-db-team-bar" id="db-team-bar"></div>
+                <div class="ps-db-squad" id="db-squad-view"></div>
+            </div>
+        </section>
+
+        <!-- SCREEN 8: HOW TO PLAY (ZERO-SCROLL) -->
+        <section id="screen-rules" class="ps-screen" aria-label="How To Play">
+            <div class="ps-panel-card ps-rules-card">
+                <div class="ps-panel-head">
+                    <button type="button" class="ps-back-btn" id="btn-rules-back">← MENU</button>
+                    <h2>MATCH <span>RULES</span></h2>
+                    <span class="ps-sync-pill">NO REBOUNDS</span>
+                </div>
+                <div class="ps-rules-grid">
+                    <div class="ps-rule-box">
+                        <strong>1. AIM &amp; POWER METER</strong>
+                        <p>Tap inside the goal to aim (defaults to center). Hold <b>SHOOT</b> or <b>Space</b> to charge power. Release inside the green sweet spot for an optimal strike; over-holding risks blazing wide or over!</p>
+                    </div>
+                    <div class="ps-rule-box">
+                        <strong>2. PLAYER RATINGS &amp; SKILL</strong>
+                        <p>Higher <code>penaltyRating</code> widens the green timing window and tightens accuracy tolerance without guaranteeing goals.</p>
+                    </div>
+                    <div class="ps-rule-box">
+                        <strong>3. GOALKEEPING</strong>
+                        <p>Tap inside the goal before the timer runs out to choose your dive direction and height. Guessing the right side or nearby zone creates real save chances.</p>
+                    </div>
+                    <div class="ps-rule-box">
+                        <strong>4. STANDARD SHOOTOUT RULES</strong>
+                        <p>First shooter is drawn randomly. Up to 5 penalties each—match ends immediately if a comeback is impossible, or enters sudden death if tied after 5.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script src="./js/penalty-shootout/database.js?v=ps-2"></script>
+    <script src="./js/penalty-shootout/engine.js?v=ps-2"></script>
+    <script src="./js/penalty-shootout/flags.js?v=ps-2"></script>
+    <script src="./js/penalty-shootout/app.js?v=ps-2"></script>
+    <script src="./js/leaderboard.js?v=leaderboard-v1"></script>
+</body>
+</html>

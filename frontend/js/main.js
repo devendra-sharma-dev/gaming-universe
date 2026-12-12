@@ -22,6 +22,7 @@ document.addEventListener("DOMContentLoaded", () => {
         window.location.replace("./puzzle-quest.html");
         return;
     }
+    if (new URLSearchParams(window.location.search).get("game") === "penalty-shootout") { window.location.replace("./penalty-shootout.html"); return; }
     if (new URLSearchParams(window.location.search).get("game") === "cricket") {
         window.location.replace("./cricket.html");
         return;
@@ -79,7 +80,8 @@ document.addEventListener("DOMContentLoaded", () => {
         { id: "005", slug: "estimate-it", title: "Estimate It", type: "ESTIMATION / DAILY CHALLENGE", status: "DAILY" }, /* Estimate It */
         { id: "006", slug: "mini-olympics", title: "Mini Olympics", type: "SPORTS / 5-EVENT CHAMPIONSHIP", status: "LIVE" },
         { id: "007", slug: "puzzle-quest", title: "Clever Chaos", type: "PUZZLE / 50-STAGE SAGA", status: "LIVE" },
-        { id: "008", slug: "cricket", title: "Cricket Arcade", type: "SPORTS / RUN CHASE", status: "LIVE" }
+        { id: "008", slug: "cricket", title: "Cricket Arcade", type: "SPORTS / RUN CHASE", status: "LIVE" },
+        { id: "009", slug: "penalty-shootout", title: "Penalty Pulse", type: "SPORTS / WORLD CUP R32", status: "LIVE" }
     ];
 
     const getGameUrl = (slug) => {
@@ -90,13 +92,14 @@ document.addEventListener("DOMContentLoaded", () => {
         if (slug === "mini-olympics") return "mini-olympics.html";
         if (slug === "puzzle-quest") return "puzzle-quest.html";
         if (slug === "cricket") return "cricket.html";
+        if (slug === "penalty-shootout") return "penalty-shootout.html";
         return `game.html?game=${slug}`;
     };
 
     const renderLibrary = () => {
         const stage = document.querySelector(".platform-stage");
         if (!stage) return;
-        stage.innerHTML = `<section class="game-library" aria-labelledby="library-title"><div class="library-heading"><div><span class="game-kicker">GAMING UNIVERSE / LIBRARY</span><h1 id="library-title">CHOOSE YOUR <span>UNIVERSE</span></h1><p>Enter a world, master its rules, and leave your mark.</p></div><span class="library-count">01 / ${String(gameCatalog.length).padStart(2, "0")} ACTIVE</span></div><div class="game-library-grid">${gameCatalog.map((game) => `<article class="game-library-card"><div class="library-card-art"><span class="library-card-index">${game.id}</span><div class="library-orbit"></div><div class="library-card-symbol">${game.slug === "word-bomb" ? "W<span>B</span>" : game.slug === "mini-olympics" ? "🏅" : game.slug === "puzzle-quest" ? "🧩" : game.slug === "cricket" ? "🏏" : "X<span>O</span>"}</div></div><div class="library-card-body"><span>${game.type}</span><h2>${game.title}</h2><p>${game.slug === "word-bomb" ? "Keep the sequence alive. Pass the pressure." : game.slug === "mini-olympics" ? "Represent your nation in a 5-event world championship." : game.slug === "puzzle-quest" ? "An epic saga of logic, deduction & spatial mastery." : game.slug === "cricket" ? "Step onto the pitch. Time your shots and chase arcade glory." : "Read the grid. Hold the line. Make your move."}</p><a class="game-action-button" href="./${getGameUrl(game.slug)}">PLAY GAME <span>↗</span></a></div><span class="library-card-status">${game.status}</span></article>`).join("")}</div></section>`;
+        stage.innerHTML = `<section class="game-library" aria-labelledby="library-title"><div class="library-heading"><div><span class="game-kicker">GAMING UNIVERSE / LIBRARY</span><h1 id="library-title">CHOOSE YOUR <span>UNIVERSE</span></h1><p>Enter a world, master its rules, and leave your mark.</p></div><span class="library-count">01 / ${String(gameCatalog.length).padStart(2, "0")} ACTIVE</span></div><div class="game-library-grid">${gameCatalog.map((game) => `<article class="game-library-card"><div class="library-card-art"><span class="library-card-index">${game.id}</span><div class="library-orbit"></div><div class="library-card-symbol">${game.slug === "word-bomb" ? "W<span>B</span>" : game.slug === "mini-olympics" ? "🏅" : game.slug === "puzzle-quest" ? "🧩" : game.slug === "cricket" ? "🏏" : game.slug === "penalty-shootout" ? "⚽" : "X<span>O</span>"}</div></div><div class="library-card-body"><span>${game.type}</span><h2>${game.title}</h2><p>${game.slug === "word-bomb" ? "Keep the sequence alive. Pass the pressure." : game.slug === "mini-olympics" ? "Represent your nation in a 5-event world championship." : game.slug === "puzzle-quest" ? "An epic saga of logic, deduction & spatial mastery." : game.slug === "cricket" ? "Step onto the pitch. Time your shots and chase arcade glory." : game.slug === "penalty-shootout" ? "Step up to the spot. Quick Match or 32-nation World Cup knockout." : "Read the grid. Hold the line. Make your move."}</p><a class="game-action-button" href="./${getGameUrl(game.slug)}">PLAY GAME <span>↗</span></a></div><span class="library-card-status">${game.status}</span></article>`).join("")}</div></section>`;
     };
 
     const setupGameSearch = () => {
