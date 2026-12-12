@@ -12,6 +12,7 @@ const mysteryCountryRoutes = require("./routes/mysteryCountry");
 const estimateItRoutes = require("./routes/estimateIt"); /* Estimate It */
 const miniOlympicsRoutes = require("./routes/miniOlympics");
 const puzzleQuestRoutes = require("./routes/puzzleQuest");
+const penaltyShootoutRoutes = require("./routes/penaltyShootout");
 
 const { isAllowedOrigin } = require("./config/origins");
 
@@ -53,7 +54,8 @@ const STATELESS_SESSION_PATHS = new Set([
     "/api/v1/games/word-bomb/dictionary",
     "/api/v1/mini-olympics/countries",
     "/api/v1/mini-olympics/competition/start",
-    "/api/v1/mini-olympics/competition/event-result"
+    "/api/v1/mini-olympics/competition/event-result",
+    "/api/v1/penalty-shootout/database"
 ]);
 
 app.use((request, response, next) => {
@@ -89,6 +91,7 @@ app.use("/api/v1/mystery-country", mysteryCountryRoutes);
 app.use("/api/v1/estimate-it", estimateItRoutes); /* Estimate It */
 app.use("/api/v1/mini-olympics", miniOlympicsRoutes);
 app.use("/api/v1/puzzle-quest", puzzleQuestRoutes);
+app.use("/api/v1/penalty-shootout", penaltyShootoutRoutes);
 
 app.use((_request, response) => {
     response.status(404).json({
