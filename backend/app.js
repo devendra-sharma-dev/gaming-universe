@@ -6,6 +6,7 @@ const mongoose = require("mongoose");
 const createSessionMiddleware = require("./config/session");
 const authRoutes = require("./routes/auth");
 const userRoutes = require("./routes/users");
+const leaderboardRoutes = require("./routes/leaderboard");
 const gameRoutes = require("./routes/games");
 const timelineRoutes = require("./routes/timeline");
 const mysteryCountryRoutes = require("./routes/mysteryCountry");
@@ -59,10 +60,7 @@ const STATELESS_SESSION_PATHS = new Set([
 ]);
 
 app.use((request, response, next) => {
-    if (
-        STATELESS_SESSION_PATHS.has(request.path) ||
-        (request.method === "GET" && request.path.startsWith("/api/v1/games/word-bomb/room/"))
-    ) {
+    if (STATELESS_SESSION_PATHS.has(request.path)) {
         return next();
     }
     return sessionMiddleware(request, response, next);
@@ -85,6 +83,7 @@ app.get("/api/v1/health", (_request, response) => {
 
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/users", userRoutes);
+app.use("/api/v1/leaderboard", leaderboardRoutes);
 app.use("/api/v1/games", gameRoutes);
 app.use("/api/v1/timeline", timelineRoutes);
 app.use("/api/v1/mystery-country", mysteryCountryRoutes);

@@ -18,6 +18,8 @@ const {
 
 const MiniOlympicsCompetition = require("../models/MiniOlympicsCompetition");
 const User = require("../models/User");
+const { awardUserXp } = require("../services/xp");
+const { recordGamePerformance } = require("../services/leaderboard");
 const mongoose = require("mongoose");
 const createHttpError = require("../utils/httpError");
 
@@ -281,7 +283,22 @@ router.post(
 
                 // Award XP to registered user if authenticated
                 if (userId) {
-                    await User.findByIdAndUpdate(userId, { $inc: { xp: xpGain } });
+                    const updatedUser = await awardUserXp(userId, xpGain);
+                    if (updatedUser) {
+                        savedDoc = savedDoc || {};
+                        savedDoc._totalXp = updatedUser.xp;
+                        savedDoc._level = updatedUser.level;
+                    }
+                    if (playerStanding) {
+                        await recordGamePerformance({
+                            userId,
+                            gameId: "mini-olympics",
+                            primaryScore: playerStanding.totalPoints || 0,
+                            tieBreaker: playerStanding.gold || 0,
+                            sessionRef: String(comp.competitionId),
+                            achievedAt: comp.completedAt || new Date()
+                        }).catch(() => {});
+                    }
                 }
             }
         } catch (_dbError) {
@@ -298,7 +315,8 @@ router.post(
                 status: "completed",
                 winnerCountry: comp.winnerCountry,
                 finalMedalTable: comp.standings,
-                xpEarned: xpGain
+                xpEarned: xpGain,
+                ...(savedDoc?._totalXp !== undefined ? { totalXp: savedDoc._totalXp, level: savedDoc._level } : {})
             }
         });
     })

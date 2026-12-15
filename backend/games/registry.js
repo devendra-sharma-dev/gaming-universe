@@ -11,7 +11,7 @@ const games = [
         id: "002",
         slug: "word-bomb",
         title: "Word Bomb",
-        multiplayer: true,
+        multiplayer: false,
         status: "active",
         entryPoint: "/word-bomb.html"
     },

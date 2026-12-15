@@ -3,6 +3,7 @@ const crypto = require("crypto");
 const TicTacToeMatch = require("../models/TicTacToeMatch");
 const { getBoardResult } = require("../games/ticTacToe");
 const { awardTicTacToeWinXp, TIC_TAC_TOE_WIN_XP } = require("../services/xp");
+const { calculateLevelFromXp } = require("../utils/level");
 
 const MATCHMAKING_WINDOW_MS = 8000;
 
@@ -308,7 +309,9 @@ const attachTicTacToe = (io) => {
                         if (totalXp !== null) {
                             io.to(player.socketId).emit("tic-tac-toe:xp-awarded", {
                                 xpEarned: TIC_TAC_TOE_WIN_XP,
-                                totalXp
+                                xpEarned: TIC_TAC_TOE_WIN_XP,
+                                totalXp,
+                                level: calculateLevelFromXp(totalXp)
                             });
                         }
                     }

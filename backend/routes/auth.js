@@ -5,6 +5,7 @@ const User = require("../models/User");
 const createHttpError = require("../utils/httpError");
 const { issueOtp, verifyOtp, normalizeEmail, validateEmail } = require("../services/otp");
 const { requestTokenHash, matchesBrowserSession } = require("../services/browserSession");
+const { calculateLevelFromXp } = require("../utils/level");
 
 const router = express.Router();
 const MongoRateLimitStore = require("../services/rateLimitStore");
@@ -61,6 +62,12 @@ router.post("/login", limiter(30), asyncRoute(async (req, res) => {
     }
 
     if (!valid) throw createHttpError(401, "Invalid username or password.");
+
+    const computedLevel = calculateLevelFromXp(user.xp || 0);
+    if (user.level !== computedLevel) {
+        await User.updateOne({ _id: user._id }, { $set: { level: computedLevel } });
+        user.level = computedLevel;
+    }
 
     const browserTokenHash = requestTokenHash(req);
     await establishSession(req, user._id, browserTokenHash);
@@ -128,7 +135,10 @@ router.post("/register", limiter(30), asyncRoute(async (req, res) => {
                 emailVerified: true,
                 username,
                 usernameNormalized: username.toLowerCase(),
-                passwordHash
+                passwordHash,
+                xp: 0,
+                level: 1,
+                notifiedLevel: 1
             });
             created = true;
         } catch (error) {

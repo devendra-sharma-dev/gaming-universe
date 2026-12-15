@@ -127,6 +127,11 @@ window.PuzzleQuestProgress = (() => {
                         if (typeof json.data.xpEarned === "number") {
                             state.xpEarned = json.data.xpEarned;
                         }
+                        if (typeof json.data.totalXp === "number" && window.PuzzleQuestCurrentUser) {
+                            window.PuzzleQuestCurrentUser.xp = json.data.totalXp;
+                            window.PuzzleQuestCurrentUser.level = json.data.level ?? window.GamingSession?.calculateLevelFromXp(json.data.totalXp);
+                            window.GamingSession?.syncPlayerLevelBadge(window.PuzzleQuestCurrentUser);
+                        }
                     }
                 }
             } catch (_err) {

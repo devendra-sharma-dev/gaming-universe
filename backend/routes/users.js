@@ -2,21 +2,69 @@ const express = require("express");
 
 const User = require("../models/User");
 const { requireAuth } = require("../middleware/auth");
+const { calculateLevelFromXp, getLevelProgress } = require("../utils/level");
+const { VALID_PERIODS } = require("../utils/leaderboardPeriods");
+const { getGlobalLeaderboard } = require("../services/leaderboard");
+const createHttpError = require("../utils/httpError");
 
 const router = express.Router();
 
 router.get("/me", requireAuth, (request, response) => {
+    const xp = request.user.xp || 0;
+    const level = calculateLevelFromXp(xp);
+    const notifiedLevel = Math.max(1, Number(request.user.notifiedLevel) || 1);
+
     response.json({
         success: true,
         data: {
             id: request.user._id,
             username: request.user.username,
             email: request.user.email,
-            xp: request.user.xp,
+            xp,
+            level,
+            notifiedLevel,
+            levelProgress: getLevelProgress(xp),
             favorites: request.user.favorites,
             wordBombHighScore: request.user.wordBombHighScore || 0
         }
     });
+});
+
+/**
+ * POST /api/v1/users/level-notification/ack
+ * Acknowledges a displayed level-up notification up to the displayed level
+ * (clamped to current server-calculated level and updated monotonically with $max).
+ */
+router.post("/level-notification/ack", requireAuth, async (request, response, next) => {
+    try {
+        const rawLevel = request.body?.level;
+        const requestedLevel = Number(rawLevel);
+        if (!Number.isInteger(requestedLevel) || requestedLevel < 1) {
+            return next(createHttpError(400, "A valid displayed level is required."));
+        }
+
+        const currentLevel = calculateLevelFromXp(request.user.xp || 0);
+        const ackLevel = Math.min(requestedLevel, currentLevel);
+
+        const updatedUser = await User.findByIdAndUpdate(
+            request.user._id,
+            { $max: { notifiedLevel: ackLevel } },
+            { new: true }
+        ).select("xp level notifiedLevel").lean();
+
+        const actualLevel = calculateLevelFromXp(updatedUser?.xp ?? request.user.xp ?? 0);
+        const notifiedLevel = Math.max(1, Number(updatedUser?.notifiedLevel) || ackLevel);
+
+        return response.json({
+            success: true,
+            data: {
+                level: actualLevel,
+                notifiedLevel
+            }
+        });
+    } catch (error) {
+        return next(error);
+    }
 });
 
 /**
@@ -27,58 +75,14 @@ router.get("/me", requireAuth, (request, response) => {
  */
 router.get("/leaderboard", async (request, response, next) => {
     try {
-        // Top 20 users across whole database
-        const topUsers = await User.find({ username: { $exists: true, $ne: null } })
-            .select("username xp")
-            .sort({ xp: -1, _id: 1 })
-            .limit(20)
-            .lean();
-
-        const leaderboard = topUsers.map((user, index) => ({
-            rank: index + 1,
-            id: user._id.toString(),
-            username: user.username,
-            xp: user.xp || 0
-        }));
-
-        let currentUser = null;
-        const currentUserId = request.session?.userId;
-
-        if (currentUserId) {
-            const loggedInUser = await User.findById(currentUserId).select("username xp").lean();
-            if (loggedInUser && loggedInUser.username) {
-                const userXp = loggedInUser.xp || 0;
-
-                // Rank across whole database:
-                // Count how many users have higher XP than current user,
-                // or same XP with an earlier _id (tiebreaker matching sort order)
-                const higherRankCount = await User.countDocuments({
-                    username: { $exists: true, $ne: null },
-                    $or: [
-                        { xp: { $gt: userXp } },
-                        { xp: userXp, _id: { $lt: loggedInUser._id } }
-                    ]
-                });
-
-                const userRank = higherRankCount + 1;
-                const inTop20 = leaderboard.some(u => u.id === loggedInUser._id.toString());
-
-                currentUser = {
-                    id: loggedInUser._id.toString(),
-                    username: loggedInUser.username,
-                    xp: userXp,
-                    rank: userRank,
-                    inTop20
-                };
-            }
-        }
+        const rawPeriod = String(request.query?.period || "all-time").trim().toLowerCase();
+        const period = VALID_PERIODS.has(rawPeriod) ? rawPeriod : "all-time";
+        const currentUserId = request.session?.userId || null;
+        const data = await getGlobalLeaderboard({ period, currentUserId });
 
         return response.json({
             success: true,
-            data: {
-                leaderboard,
-                currentUser
-            }
+            data
         });
     } catch (error) {
         return next(error);

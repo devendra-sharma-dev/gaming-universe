@@ -4,6 +4,8 @@ const express = require("express");
 const mongoose = require("mongoose");
 const PuzzleQuestProgress = require("../models/PuzzleQuestProgress");
 const User = require("../models/User");
+const { awardUserXp } = require("../services/xp");
+const { recordGamePerformance } = require("../services/leaderboard");
 const createHttpError = require("../utils/httpError");
 const { LEVEL_XP } = require("../games/puzzleQuest/catalog");
 
@@ -183,13 +185,23 @@ router.post(
         progress.resumeLevel = nextResume;
 
         let xpAwarded = 0;
+        let updatedUser = null;
         if (isNewCompletion) {
             xpAwarded = LEVEL_XP[progressionLevel] || 50;
             progress.xpEarned += xpAwarded;
-            await User.findByIdAndUpdate(userId, { $inc: { xp: xpAwarded } });
+            updatedUser = await awardUserXp(userId, xpAwarded);
         }
 
         await progress.save();
+        await recordGamePerformance({
+            userId,
+            gameId: "puzzle-quest",
+            primaryScore: progressionLevel,
+            tieBreaker: timeTaken > 0 ? Math.round(timeTaken) : 999999,
+            achievedAt: new Date(),
+            skipDedupe: true,
+            meta: { level: progressionLevel, timeTaken, moves }
+        }).catch(() => {});
 
         const bestTimes = {};
         for (const [key, value] of progress.bestTimes.entries()) {
@@ -212,6 +224,7 @@ router.post(
                 resumeLevel: progress.resumeLevel,
                 xpAwarded,
                 xpEarned: progress.xpEarned,
+                ...(updatedUser ? { totalXp: updatedUser.xp, level: updatedUser.level } : {}),
                 nextLevel: Math.min(progressionLevel + 1, 50)
             }
         });

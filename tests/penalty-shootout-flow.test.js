@@ -143,6 +143,68 @@ function createStaticFrontendServer() {
         }
 
         try {
+            // 2a. Verify result popup opens IMMEDIATELY even if /match/complete takes 4000ms (logged-in user)
+            {
+                const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+                const page = await ctx.newPage();
+                let completeStarted = false;
+                let completeResolved = false;
+
+                await page.addInitScript((origin) => {
+                    window.GAMING_UNIVERSE_API_ORIGIN = origin;
+                }, apiUrl);
+
+                await page.route("**/api/v1/users/me", async (route) => {
+                    await route.fulfill({
+                        status: 200,
+                        contentType: "application/json",
+                        body: JSON.stringify({ success: true, data: { id: "u1", username: "tester", xp: 500 } })
+                    });
+                });
+                await page.route("**/api/v1/penalty-shootout/match/complete", async (route) => {
+                    completeStarted = true;
+                    await new Promise((r) => setTimeout(r, 3500));
+                    completeResolved = true;
+                    await route.fulfill({
+                        status: 200,
+                        contentType: "application/json",
+                        body: JSON.stringify({ success: true, data: { isGuest: false, xpEarned: 100, totalXp: 600, stats: {}, playerStats: {}, recentMatches: [] } })
+                    });
+                });
+
+                await page.goto(`${staticSrv.url}/penalty-shootout.html`, { waitUntil: "domcontentloaded" });
+                await page.click("#btn-mode-quick");
+                await page.click(".ps-nation-tile[data-team-code='ES']");
+                await page.click(".ps-nation-tile[data-team-code='DZ']");
+                await page.click("#btn-start-quick");
+                await page.waitForSelector("#screen-match.active");
+
+                // Play turns until match completes
+                for (let step = 0; step < 120; step++) {
+                    if (await page.locator("#screen-result.active").isVisible()) break;
+                    if (await page.isVisible("#ps-shoot-controls")) {
+                        const btn = page.locator("#btn-shoot-hold");
+                        if (await btn.isEnabled()) {
+                            const box = await btn.boundingBox();
+                            await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+                            await page.mouse.down();
+                            await page.waitForTimeout(430);
+                            await page.mouse.up();
+                        }
+                    } else if (await page.isVisible("#ps-gk-controls")) {
+                        const cBox = await page.locator("#ps-canvas").boundingBox();
+                        await page.mouse.click(cBox.x + cBox.width * 0.62, cBox.y + cBox.height * 0.28);
+                    }
+                    await page.waitForTimeout(350);
+                }
+
+                await page.waitForSelector("#screen-result.active", { timeout: 10000 });
+                assert(completeStarted, "Background /match/complete request should be triggered");
+                assert.strictEqual(completeResolved, false, "Result modal must appear BEFORE slow 3.5s /match/complete finishes");
+                console.log("  ✓ Result modal opens instantly without waiting for slow /match/complete API.");
+                await ctx.close();
+            }
+
             const viewports = [
                 { name: "Desktop 1280x720", width: 1280, height: 720 },
                 { name: "Mobile 375x667", width: 375, height: 667 },

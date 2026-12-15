@@ -11,6 +11,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const score = document.querySelector("#timeline-score");
     const progress = document.querySelector("#timeline-progress");
     const result = document.querySelector("#timeline-result");
+    let currentUser = null;
     let daily; let roundIndex = 0; let placing = []; let drawerOrder = []; let locked = false; let isSubmitting = false;
 
     // Auto-scroll controller for drag operations
@@ -384,7 +385,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const load = async () => {
         try {
             const [user, dailyData] = await Promise.all([api("/users/me"), api("/timeline/daily")]);
-            document.querySelector("#timeline-player-name").textContent = `@${(user.user || user).username}`;
+            currentUser = user.user || user;
+            document.querySelector("#timeline-player-name").textContent = `@${currentUser.username}`;
+            window.GamingSession?.syncPlayerLevelBadge(currentUser);
             daily = dailyData;
             score.textContent = `${daily.totalScore} / 200 XP`;
             roundIndex = daily.rounds.findIndex((round) => !round.completed);
@@ -421,6 +424,11 @@ document.addEventListener("DOMContentLoaded", () => {
         submit.disabled = true;
         try {
             const outcome = await api(`/timeline/daily/rounds/${roundIndex}`, { method: "POST", body: JSON.stringify({ eventIds: placing.map((event) => event.id) }) });
+            if (typeof outcome?.totalXp === "number" && currentUser) {
+                currentUser.xp = outcome.totalXp;
+                currentUser.level = outcome.level ?? window.GamingSession?.calculateLevelFromXp(outcome.totalXp);
+                window.GamingSession?.syncPlayerLevelBadge(currentUser);
+            }
             daily.totalScore += outcome.xpEarned;
             score.textContent = `${daily.totalScore} / 200 XP`;
             status.textContent = `${outcome.correctPositions} of 4 positions correct. Review the sequence below.`;
