@@ -1,6 +1,8 @@
 const express = require("express");
 const Attempt = require("../models/MysteryCountryAttempt");
 const User = require("../models/User");
+const { awardUserXp } = require("../services/xp");
+const { recordGamePerformance } = require("../services/leaderboard");
 const countries = require("../data/mysteryCountries");
 const { getGuessCountries } = require("../services/countryCatalog");
 const { requireAuth } = require("../middleware/auth");
@@ -97,15 +99,20 @@ router.post("/daily/guess", asyncRoute(async (req, res) => {
         ).lean();
         if (!updated) throw err(409, "Today’s XP has already been awarded.");
 
-        const user = await User.findByIdAndUpdate(
-            req.user._id,
-            { $inc: { xp: xpEarned } },
-            { new: true }
-        ).select("xp").lean();
+        const user = await awardUserXp(req.user._id, xpEarned);
+        await recordGamePerformance({
+            userId: req.user._id,
+            gameId: "mystery-country",
+            primaryScore: xpEarned,
+            tieBreaker: a.currentRound,
+            sessionRef: String(updated._id),
+            achievedAt: updated.completedAt || new Date(),
+            meta: { solvedRound: a.currentRound, guesses: updated.guesses?.length || 1 }
+        }).catch(() => {});
 
         return res.json({
             success: true,
-            data: { ...view(updated, t), outcome: { correct: true, totalXp: user.xp } }
+            data: { ...view(updated, t), outcome: { correct: true, totalXp: user.xp, level: user.level } }
         });
     }
 

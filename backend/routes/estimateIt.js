@@ -5,6 +5,9 @@ const { requireAuth } = require("../middleware/auth");
 const createHttpError = require("../utils/httpError");
 const EstimateItAttempt = require("../models/EstimateItAttempt");
 const User = require("../models/User");
+const { awardUserXp } = require("../services/xp");
+const { recordGamePerformance } = require("../services/leaderboard");
+const { calculateLevelFromXp } = require("../utils/level");
 const { getGameDate, getOrAssignDailyQuestions } = require("../services/estimateItDaily");
 const {
     TOTAL_ROUNDS, TOTAL_CHIPS, MIN_BET, TIMER_SECONDS,
@@ -192,22 +195,38 @@ router.post("/daily/submit", asyncRoute(async (req, res) => {
             throw createHttpError(409, "This round has already been submitted.");
         }
 
+        const roundsArr = Array.isArray(updatedAttempt.rounds) ? updatedAttempt.rounds : [];
+        const avgError = roundsArr.length > 0
+            ? Number((roundsArr.reduce((sum, r) => sum + (Number(r.percentageError) || 0), 0) / roundsArr.length).toFixed(2))
+            : 100;
+        await recordGamePerformance({
+            userId: req.user._id,
+            gameId: "estimate-it",
+            primaryScore: avgError,
+            tieBreaker: nextTotalXp,
+            sessionRef: String(updatedAttempt._id),
+            achievedAt: updatedAttempt.completedAt || new Date(),
+            meta: { avgError, totalXp: nextTotalXp }
+        }).catch(() => {});
+
         let totalUserXp = null;
+        let totalUserLevel = null;
         if (nextTotalXp > 0) {
-            const updatedUser = await User.findByIdAndUpdate(
-                req.user._id,
-                { $inc: { xp: nextTotalXp } },
-                { new: true }
-            ).select("xp").lean();
+            const updatedUser = await awardUserXp(req.user._id, nextTotalXp);
             totalUserXp = updatedUser ? updatedUser.xp : null;
+            totalUserLevel = updatedUser ? updatedUser.level : null;
         } else {
-            const existingUser = await User.findById(req.user._id).select("xp").lean();
+            const existingUser = await User.findById(req.user._id).select("xp level").lean();
             totalUserXp = existingUser ? existingUser.xp : null;
+            totalUserLevel = existingUser ? calculateLevelFromXp(existingUser.xp || 0) : null;
         }
 
         const view = buildView(updatedAttempt, questions);
         view.roundResult = roundResult;
-        if (totalUserXp !== null) view.totalUserXp = totalUserXp;
+        if (totalUserXp !== null) {
+            view.totalUserXp = totalUserXp;
+            view.totalUserLevel = totalUserLevel;
+        }
         return res.json({ success: true, data: view });
     }
 

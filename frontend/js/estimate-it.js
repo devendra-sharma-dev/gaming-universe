@@ -12,6 +12,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const totalXpEl = document.querySelector("#ei-total-xp");
     const playerEl = document.querySelector("#ei-player");
 
+    let currentUser = null;
     let gameState = null;
     let timerInterval = null;
     let timerRemaining = 60;
@@ -579,6 +580,11 @@ document.addEventListener("DOMContentLoaded", () => {
             // Store the reveal data and updated game state
             intermediateResult = data.roundResult;
             gameState = data;
+            if (typeof data?.totalUserXp === "number" && currentUser) {
+                currentUser.xp = data.totalUserXp;
+                currentUser.level = data.totalUserLevel ?? window.GamingSession?.calculateLevelFromXp(data.totalUserXp);
+                window.GamingSession?.syncPlayerLevelBadge(currentUser);
+            }
             render();
         } catch (error) {
             // If the round was already registered on the server (e.g. from a previous submit or dropped response), recover gracefully
@@ -628,6 +634,8 @@ document.addEventListener("DOMContentLoaded", () => {
             ]);
 
             if (playerEl) playerEl.textContent = `@${(user.user || user).username}`;
+            currentUser = user.user || user;
+            window.GamingSession?.syncPlayerLevelBadge(currentUser);
             gameState = daily;
 
             render();

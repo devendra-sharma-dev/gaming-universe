@@ -132,13 +132,6 @@ async function run() {
 
         const otherTab = await newPage(context, "/word-bomb.html");
         assert.equal((await api(otherTab, "/users/me")).body.data.username, "NewPlayer");
-        await otherTab.evaluate(() => window.GamingSession.loadSocketClient());
-        const socketIdentity = await otherTab.evaluate(origin => new Promise(resolve => {
-            const socket = window.io(origin, { transports: ["websocket"], forceNew: true, withCredentials: true, auth: window.GamingSession.socketAuth });
-            socket.on("word-bomb:identity", value => { socket.disconnect(); resolve(value); });
-        }), apiOrigin);
-        assert.equal(socketIdentity.isGuest, false);
-        assert.equal(socketIdentity.id, String(account._id));
         assert.equal(await otherTab.evaluate(async origin => (await fetch(origin + "/api/v1/users/me", { credentials: "include" })).status, apiOrigin), 401);
         await page.close();
         await otherTab.reload();
@@ -193,43 +186,8 @@ async function run() {
         await api(page, "/auth/otp/send", { email: "expired@example.com" });
         await Otp.updateOne({ email: "expired@example.com" }, { $set: { expiresAt: new Date(0) } });
         assert.equal((await api(page, "/auth/otp/verify", { email: "expired@example.com", otp: mail.get("expired@example.com") })).status, 400);
-        console.log("PASS concurrent signup, database username uniqueness, forged email/XP rejection, OTP expiry, socket session binding");
+        console.log("PASS concurrent signup, database username uniqueness, forged email/XP rejection, OTP expiry");
 
-        const guestContext = await newContext();
-        const rivalContext = await newContext(secondOrigin);
-        const guest = await newPage(guestContext, "/word-bomb.html");
-        const rival = await newPage(rivalContext, "/word-bomb.html");
-        await guest.locator("#word-bomb-create").click();
-        await expectText(guest, "#word-bomb-turn", "ROOM");
-        const code = (await guest.locator("#word-bomb-turn").textContent()).match(/ROOM ([A-F0-9]{6})/)[1];
-        await rival.locator("#word-bomb-code").fill(code);
-        await rival.locator("#word-bomb-join").click();
-        await guest.locator("#word-bomb-start").waitFor({ state: "visible" });
-        await guest.locator("#word-bomb-start").click();
-        await expectText(guest, "#word-bomb-message", "Find a word");
-        if (shared) {
-            const before = await guest.locator("#word-bomb-players").textContent();
-            await guest.evaluate(origin => new Promise(resolve => {
-                const socket = window.testSockets[0];
-                socket.once("disconnect", () => { socket.io.uri = origin; });
-                socket.once("connect", resolve);
-                socket.io.engine.close();
-            }), secondOrigin);
-            await expectText(guest, "#word-bomb-message", "Find a word");
-            assert.equal(await guest.locator("#word-bomb-players").textContent(), before);
-            console.log("PASS live players on separate servers and WebSocket reconnect to another server");
-        }
-        await rival.close();
-        await expectText(guest, "#word-bomb-feed", "not saved");
-        await expectText(guest, "#word-bomb-identity", "30 XP");
-        assert.equal((await User.findById(account._id)).xp, 145);
-        await guest.goto(frontOrigin + "/index.html");
-        await Otp.updateOne({ email: account.email }, { $set: { lastSentAt: new Date(0) } });
-        await emailStep(guest, account.email);
-        await verifyStep(guest, account.email);
-        await expectText(guest, ".player-name", "@NewPlayer");
-        assert.equal((await api(guest, "/users/me")).body.data.xp, 145);
-        console.log("PASS guest multiplayer remains playable, guest XP calculated but not stored or merged at login");
         assert.deepEqual(errors, [], "Browser JavaScript errors");
         for (const context of contexts) await context.close();
     } finally {
@@ -243,5 +201,3 @@ async function run() {
     }
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });
-
-

@@ -2,6 +2,8 @@ const express = require("express");
 const TimelineAttempt = require("../models/TimelineAttempt");
 const TimelineEvent = require("../models/TimelineEvent");
 const User = require("../models/User");
+const { awardUserXp } = require("../services/xp");
+const { recordGamePerformance } = require("../services/leaderboard");
 const { requireAuth } = require("../middleware/auth");
 const createHttpError = require("../utils/httpError");
 const { EVENTS_PER_ROUND, ROUNDS_PER_DAY, getGameDate, getOrCreateDailyGame } = require("../services/timelineDaily");
@@ -72,9 +74,26 @@ router.post("/daily/rounds/:round", asyncRoute(async (request, response) => {
     }
 
     const [user, completedRounds] = await Promise.all([
-        User.findByIdAndUpdate(request.user._id, { $inc: { xp: xpEarned } }, { new: true }).select("xp").lean(),
+        awardUserXp(request.user._id, xpEarned),
         TimelineAttempt.countDocuments({ userId: request.user._id, gameDate })
     ]);
+
+    if (completedRounds === ROUNDS_PER_DAY) {
+        const dayAttempts = await TimelineAttempt.find({ userId: request.user._id, gameDate })
+            .select("xpEarned correctPositions")
+            .lean();
+        const totalScore = dayAttempts.reduce((sum, att) => sum + (att.xpEarned || 0), 0);
+        const totalCorrect = dayAttempts.reduce((sum, att) => sum + (att.correctPositions || 0), 0);
+        await recordGamePerformance({
+            userId: request.user._id,
+            gameId: "timeline",
+            primaryScore: totalScore,
+            tieBreaker: totalCorrect,
+            sessionRef: `timeline:${gameDate}`,
+            achievedAt: new Date(),
+            meta: { totalScore, totalCorrect, gameDate }
+        }).catch(() => {});
+    }
 
     let solution = roundItems;
     if (!(solution[0] && typeof solution[0] === "object" && solution[0].date)) {
@@ -89,6 +108,7 @@ router.post("/daily/rounds/:round", asyncRoute(async (request, response) => {
             correctPositions,
             xpEarned,
             totalXp: user.xp,
+            level: user.level,
             completedRounds,
             dailyComplete: completedRounds === ROUNDS_PER_DAY,
             solution: solution.map((event) => ({

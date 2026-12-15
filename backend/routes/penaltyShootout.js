@@ -5,6 +5,9 @@ const mongoose = require("mongoose");
 
 const PenaltyShootoutProfile = require("../models/PenaltyShootoutProfile");
 const User = require("../models/User");
+const { awardUserXp } = require("../services/xp");
+const { recordGamePerformance } = require("../services/leaderboard");
+const { calculateLevelFromXp } = require("../utils/level");
 const createHttpError = require("../utils/httpError");
 const {
     database,
@@ -208,17 +211,27 @@ router.post(
             profile.activeWorldCup = activeWorldCup;
         }
 
-        await profile.save();
-
-        if (awardedXp > 0) {
-            const updatedUser = await User.findByIdAndUpdate(
+        const [, updatedUser] = await Promise.all([
+            profile.save(),
+            awardedXp > 0
+                ? awardUserXp(userId, awardedXp)
+                : Promise.resolve(null)
+        ]);
+        if (!alreadyRecorded && isDbConnected()) {
+            const goalsScored = playerKicks.filter((k) => k.outcome === "goal").length;
+            const accuracy = Number(((goalsScored / Math.max(1, playerKicks.length)) * 100).toFixed(1));
+            await recordGamePerformance({
                 userId,
-                { $inc: { xp: awardedXp } },
-                { new: true }
-            ).select("xp");
-            if (updatedUser) {
-                totalXp = updatedUser.xp;
-            }
+                gameId: "penalty-shootout",
+                primaryScore: goalsScored,
+                tieBreaker: accuracy,
+                sessionRef: String(match.matchId),
+                achievedAt: new Date(),
+                meta: { goals: goalsScored, kicks: playerKicks.length, accuracy, won: match.winner === "player" }
+            }).catch(() => {});
+        }
+        if (updatedUser) {
+            totalXp = updatedUser.xp;
         }
 
         return res.json({
@@ -227,6 +240,7 @@ router.post(
                 isGuest: false,
                 xpEarned: awardedXp,
                 totalXp,
+                ...(totalXp !== null ? { level: calculateLevelFromXp(totalXp) } : {}),
                 stats: computeDerivedRates(profile.stats),
                 playerStats: profile.playerStats,
                 recentMatches: profile.recentMatches,

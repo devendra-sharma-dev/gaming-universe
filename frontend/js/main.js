@@ -72,9 +72,14 @@ document.addEventListener("DOMContentLoaded", () => {
     let oQueue = [];
 
     const isGamePage = /game\.html$/i.test(window.location.pathname);
+    const isHomePage = !isGamePage && /(?:^|\/)(?:index\.html)?$/i.test(window.location.pathname);
+    let activeLevelUpLevel = null;
+    let levelUpAckInFlight = false;
+    let levelUpConfettiFrame = null;
+    let levelUpConfettiCanvas = null;
     const gameCatalog = [
         { id: "001", slug: "tic-tac-toe", title: "Tic Tac Toe", type: "STRATEGY / 2 PLAYERS", status: "LIVE" },
-        { id: "002", slug: "word-bomb", title: "Word Bomb", type: "WORD / REALTIME ARENA", status: "LIVE" },
+        { id: "002", slug: "word-bomb", title: "Word Bomb", type: "WORD / SOLO STREAK", status: "LIVE" },
         { id: "003", slug: "timeline", title: "Timeline", type: "KNOWLEDGE / DAILY CHALLENGE", status: "DAILY" },
         { id: "004", slug: "mystery-country", title: "Mystery Country", type: "GEOGRAPHY / DAILY CHALLENGE", status: "DAILY" },
         { id: "005", slug: "estimate-it", title: "Estimate It", type: "ESTIMATION / DAILY CHALLENGE", status: "DAILY" }, /* Estimate It */
@@ -99,7 +104,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const renderLibrary = () => {
         const stage = document.querySelector(".platform-stage");
         if (!stage) return;
-        stage.innerHTML = `<section class="game-library" aria-labelledby="library-title"><div class="library-heading"><div><span class="game-kicker">GAMING UNIVERSE / LIBRARY</span><h1 id="library-title">CHOOSE YOUR <span>UNIVERSE</span></h1><p>Enter a world, master its rules, and leave your mark.</p></div><span class="library-count">01 / ${String(gameCatalog.length).padStart(2, "0")} ACTIVE</span></div><div class="game-library-grid">${gameCatalog.map((game) => `<article class="game-library-card"><div class="library-card-art"><span class="library-card-index">${game.id}</span><div class="library-orbit"></div><div class="library-card-symbol">${game.slug === "word-bomb" ? "W<span>B</span>" : game.slug === "mini-olympics" ? "🏅" : game.slug === "puzzle-quest" ? "🧩" : game.slug === "cricket" ? "🏏" : game.slug === "penalty-shootout" ? "⚽" : "X<span>O</span>"}</div></div><div class="library-card-body"><span>${game.type}</span><h2>${game.title}</h2><p>${game.slug === "word-bomb" ? "Keep the sequence alive. Pass the pressure." : game.slug === "mini-olympics" ? "Represent your nation in a 5-event world championship." : game.slug === "puzzle-quest" ? "An epic saga of logic, deduction & spatial mastery." : game.slug === "cricket" ? "Step onto the pitch. Time your shots and chase arcade glory." : game.slug === "penalty-shootout" ? "Step up to the spot. Quick Match or 32-nation World Cup knockout." : "Read the grid. Hold the line. Make your move."}</p><a class="game-action-button" href="./${getGameUrl(game.slug)}">PLAY GAME <span>↗</span></a></div><span class="library-card-status">${game.status}</span></article>`).join("")}</div></section>`;
+        stage.innerHTML = `<section class="game-library" aria-labelledby="library-title"><div class="library-heading"><div><span class="game-kicker">GAMING UNIVERSE / LIBRARY</span><h1 id="library-title">CHOOSE YOUR <span>UNIVERSE</span></h1><p>Enter a world, master its rules, and leave your mark.</p></div><span class="library-count">01 / ${String(gameCatalog.length).padStart(2, "0")} ACTIVE</span></div><div class="game-library-grid">${gameCatalog.map((game) => `<article class="game-library-card"><div class="library-card-art"><span class="library-card-index">${game.id}</span><div class="library-orbit"></div><div class="library-card-symbol">${game.slug === "word-bomb" ? "W<span>B</span>" : game.slug === "mini-olympics" ? "🏅" : game.slug === "puzzle-quest" ? "🧩" : game.slug === "cricket" ? "🏏" : game.slug === "penalty-shootout" ? "⚽" : "X<span>O</span>"}</div></div><div class="library-card-body"><span>${game.type}</span><h2>${game.title}</h2><p>${game.slug === "word-bomb" ? "Keep the sequence alive. Beat the clock." : game.slug === "mini-olympics" ? "Represent your nation in a 5-event world championship." : game.slug === "puzzle-quest" ? "An epic saga of logic, deduction & spatial mastery." : game.slug === "cricket" ? "Step onto the pitch. Time your shots and chase arcade glory." : game.slug === "penalty-shootout" ? "Step up to the spot. Quick Match or 32-nation World Cup knockout." : "Read the grid. Hold the line. Make your move."}</p><a class="game-action-button" href="./${getGameUrl(game.slug)}">PLAY GAME <span>↗</span></a></div><span class="library-card-status">${game.status}</span></article>`).join("")}</div></section>`;
     };
 
     const setupGameSearch = () => {
@@ -167,9 +172,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const updateIdentity = (user) => {
         currentUser = user || null;
+        if (currentUser) {
+            currentUser.level = window.GamingSession.calculateLevelFromXp(currentUser.xp || 0);
+        }
         const name = user ? `@${user.username}` : "GUEST";
         const xp = user ? `${user.xp || 0} XP` : "GUEST";
         if (playerName) playerName.textContent = name;
+        window.GamingSession.syncPlayerLevelBadge(currentUser);
         if (gameXp) gameXp.textContent = xp;
         if (gamePlayerName) gamePlayerName.textContent = name;
         if (!user && gameStatus) gameStatus.textContent = "Sign in to enter the arena.";
@@ -211,21 +220,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (authStep === "account") {
             authTitle.innerHTML = "PLAYER <span>PROFILE</span>";
             setMessage("Manage your player profile and security credentials.");
-            authView.innerHTML = `
-                <div class="auth-account">
-                    <div class="auth-account-badge">
-                        <div class="auth-account-info">
-                            <strong class="auth-account-username">@${currentUser?.username || "PLAYER"}</strong>
-                            <span class="auth-account-email">${currentUser?.email || "Authenticated User"}</span>
-                        </div>
-                        <div class="auth-account-xp">${currentUser?.xp || 0} XP</div>
-                    </div>
-                    <div class="auth-account-actions">
-                        <button class="game-action-button auth-update-pw-btn" type="button" data-auth-start-update-pw>UPDATE PASSWORD</button>
-                        <button class="game-secondary-button auth-logout-btn" type="button" data-auth-logout>LOG OUT</button>
-                    </div>
-                </div>
-            `;
+            authView.innerHTML = window.GamingSession.renderAccountProfileHtml(currentUser, { showUpdatePassword: true });
             if (navEl) navEl.hidden = true;
             return;
         }
@@ -372,10 +367,184 @@ document.addEventListener("DOMContentLoaded", () => {
         authView.querySelector("input")?.focus();
     };
 
+    const stopLevelUpConfetti = () => {
+        if (levelUpConfettiFrame) {
+            cancelAnimationFrame(levelUpConfettiFrame);
+            levelUpConfettiFrame = null;
+        }
+        if (levelUpConfettiCanvas) {
+            levelUpConfettiCanvas.remove();
+            levelUpConfettiCanvas = null;
+        }
+    };
+
+    const launchLevelUpConfetti = () => {
+        if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+        stopLevelUpConfetti();
+        const canvas = document.createElement("canvas");
+        canvas.style.cssText = "position:fixed;inset:0;z-index:9999;pointer-events:none";
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        document.body.appendChild(canvas);
+        levelUpConfettiCanvas = canvas;
+
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+            stopLevelUpConfetti();
+            return;
+        }
+
+        const colors = ["#00c8ff", "#ffcf55", "#ff6b6b", "#54d68e", "#c084fc", "#fff"];
+        const particles = Array.from({ length: 150 }, () => ({
+            x: canvas.width * 0.5 + ((Math.random() - 0.5) * 200),
+            y: canvas.height * 0.6,
+            vx: (Math.random() - 0.5) * 18,
+            vy: -(Math.random() * 18 + 6),
+            w: Math.random() * 8 + 4,
+            h: Math.random() * 4 + 2,
+            color: colors[Math.floor(Math.random() * colors.length)],
+            rot: Math.random() * Math.PI * 2,
+            rv: (Math.random() - 0.5) * 0.3,
+            life: 1
+        }));
+
+        let frame = 0;
+        const draw = () => {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            let alive = 0;
+            for (const p of particles) {
+                p.vy += 0.35;
+                p.vx *= 0.99;
+                p.x += p.vx;
+                p.y += p.vy;
+                p.rot += p.rv;
+                p.life -= 0.004;
+                if (p.life <= 0) continue;
+                alive++;
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                ctx.rotate(p.rot);
+                ctx.globalAlpha = Math.min(1, p.life * 2);
+                ctx.fillStyle = p.color;
+                ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+                ctx.restore();
+            }
+            frame++;
+            if (alive > 0 && frame < 300) {
+                levelUpConfettiFrame = requestAnimationFrame(draw);
+            } else {
+                stopLevelUpConfetti();
+            }
+        };
+
+        levelUpConfettiFrame = requestAnimationFrame(draw);
+    };
+
+    const closeLevelUpPopup = () => {
+        stopLevelUpConfetti();
+        const levelOverlay = document.querySelector("#level-up-overlay");
+        if (levelOverlay) {
+            if (levelOverlay.contains(document.activeElement)) document.activeElement.blur();
+            levelOverlay.hidden = true;
+            levelOverlay.setAttribute("aria-hidden", "true");
+        }
+        activeLevelUpLevel = null;
+        levelUpAckInFlight = false;
+    };
+
+    const acknowledgeLevelUp = async () => {
+        if (!activeLevelUpLevel || levelUpAckInFlight) return;
+        const displayedLevel = activeLevelUpLevel;
+        levelUpAckInFlight = true;
+
+        const ackBtn = document.querySelector("#level-up-ack-btn");
+        const closeBtn = document.querySelector("#level-up-close");
+        if (ackBtn) ackBtn.disabled = true;
+        if (closeBtn) closeBtn.disabled = true;
+
+        try {
+            const ackData = await api("/users/level-notification/ack", {
+                method: "POST",
+                body: JSON.stringify({ level: displayedLevel })
+            });
+            if (currentUser) {
+                currentUser.notifiedLevel = ackData?.notifiedLevel ?? Math.max(Number(currentUser.notifiedLevel) || 1, displayedLevel);
+                if (typeof ackData?.level === "number") {
+                    currentUser.level = ackData.level;
+                }
+            }
+        } catch (_error) {
+            // Keep pending state intact on server if acknowledgement fails
+        } finally {
+            if (ackBtn) ackBtn.disabled = false;
+            if (closeBtn) closeBtn.disabled = false;
+            closeLevelUpPopup();
+        }
+    };
+
+    const ensureLevelUpPopup = () => {
+        let levelOverlay = document.querySelector("#level-up-overlay");
+        if (levelOverlay) return levelOverlay;
+
+        levelOverlay = document.createElement("div");
+        levelOverlay.className = "level-up-overlay";
+        levelOverlay.id = "level-up-overlay";
+        levelOverlay.setAttribute("aria-hidden", "true");
+        levelOverlay.hidden = true;
+        levelOverlay.innerHTML = `
+            <div class="level-up-stage">
+                <section class="level-up-dialog" role="dialog" aria-modal="true" aria-labelledby="level-up-title">
+                    <button class="level-up-close" id="level-up-close" type="button" aria-label="Dismiss level-up notification">×</button>
+                    <span class="level-up-kicker">LEVEL UP</span>
+                    <div class="level-up-badge" aria-hidden="true">
+                        <span class="level-up-badge-label">LVL</span>
+                        <strong class="level-up-badge-num" id="level-up-number">2</strong>
+                    </div>
+                    <h2 class="level-up-title" id="level-up-title">LEVEL <span id="level-up-title-num">2</span> REACHED</h2>
+                    <p class="level-up-message">You're making great progress. Keep playing!</p>
+                    <button class="game-action-button level-up-ack-btn" id="level-up-ack-btn" type="button">Awesome!</button>
+                </section>
+            </div>
+        `;
+        document.body.appendChild(levelOverlay);
+
+        levelOverlay.querySelector("#level-up-ack-btn")?.addEventListener("click", acknowledgeLevelUp);
+        levelOverlay.querySelector("#level-up-close")?.addEventListener("click", acknowledgeLevelUp);
+        document.addEventListener("keydown", (event) => {
+            if (event.key === "Escape" && !levelOverlay.hidden) {
+                acknowledgeLevelUp();
+            }
+        });
+        return levelOverlay;
+    };
+
+    const maybeShowLevelUpPopup = (user) => {
+        if (!isHomePage || !user || !user.username) return;
+        const currentLevel = window.GamingSession.calculateLevelFromXp(user.xp || 0);
+        const notifiedLevel = Math.max(1, Number(user.notifiedLevel) || 1);
+        if (currentLevel <= 1 || currentLevel <= notifiedLevel) return;
+
+        const levelOverlay = ensureLevelUpPopup();
+        if (activeLevelUpLevel !== null || !levelOverlay.hidden) return;
+
+        activeLevelUpLevel = currentLevel;
+        const numEl = levelOverlay.querySelector("#level-up-number");
+        const titleNumEl = levelOverlay.querySelector("#level-up-title-num");
+        if (numEl) numEl.textContent = String(currentLevel);
+        if (titleNumEl) titleNumEl.textContent = String(currentLevel);
+
+        levelOverlay.hidden = false;
+        levelOverlay.setAttribute("aria-hidden", "false");
+        launchLevelUpConfetti();
+        levelOverlay.querySelector("#level-up-ack-btn")?.focus({ preventScroll: true });
+    };
+
     const refreshUser = async () => {
         try {
             const data = await api("/users/me");
-            updateIdentity(data.user || data);
+            const resolvedUser = data.user || data;
+            updateIdentity(resolvedUser);
+            maybeShowLevelUpPopup(resolvedUser);
         } catch (_error) {
             updateIdentity(null);
         }
@@ -387,6 +556,7 @@ document.addEventListener("DOMContentLoaded", () => {
         closeAuth();
         window.GamingSession.identityChanged();
         if (isGamePage) startComputer();
+        else maybeShowLevelUpPopup(user);
     };
 
     const sendCode = async (email) => {
@@ -909,4 +1079,9 @@ document.addEventListener("DOMContentLoaded", () => {
     updateVariantButtons();
     clearBoard();
     authReady = refreshUser();
+    window.addEventListener("pageshow", (event) => {
+        if (event.persisted && isHomePage) {
+            authReady = refreshUser();
+        }
+    });
 });

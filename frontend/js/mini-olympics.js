@@ -81,6 +81,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const btnPlayAgain = document.getElementById("btn-play-again");
 
     // State Variables
+    let currentUser = null;
     let allCountries = [];
     let selectedCountry = null;
     let competition = null;
@@ -123,6 +124,8 @@ document.addEventListener("DOMContentLoaded", () => {
             if (resp.ok) {
                 const json = await resp.json();
                 const user = json.data?.user || json.data;
+                currentUser = user?.username ? user : null;
+                window.GamingSession?.syncPlayerLevelBadge(currentUser);
                 const name = user?.username;
                 if (name) {
                     if (playerNameEl) playerNameEl.textContent = `@${name}`;
@@ -2886,11 +2889,19 @@ document.addEventListener("DOMContentLoaded", () => {
 
         // Optionally persist to DB
         try {
-            await window.GamingSession.fetch(`${API_BASE}/competition/complete`, {
+            const compRes = await window.GamingSession.fetch(`${API_BASE}/competition/complete`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ competitionId: competition.competitionId, competitionSnapshot: { playerCountry: competition.playerCountry, opponents: competition.opponents, events: competition.events, standings: competition.standings, currentEventIndex: competition.currentEventIndex, eventResults: competition.eventResults || [], status: "completed", winnerCountry: competition.winnerCountry } })
             });
+            if (compRes.ok && currentUser) {
+                const compJson = await compRes.json().catch(() => null);
+                if (typeof compJson?.data?.totalXp === "number") {
+                    currentUser.xp = compJson.data.totalXp;
+                    currentUser.level = compJson.data.level ?? window.GamingSession?.calculateLevelFromXp(compJson.data.totalXp);
+                    window.GamingSession?.syncPlayerLevelBadge(currentUser);
+                }
+            }
         } catch (_e) {}
     };
 

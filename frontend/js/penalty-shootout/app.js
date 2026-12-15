@@ -1573,7 +1573,7 @@ document.addEventListener("DOMContentLoaded", () => {
        ====================================================================== */
     let finishingMatchId = null;
 
-    async function finishMatch() {
+    function finishMatch() {
         if (!match || finishingMatchId === match.matchId) return;
         finishingMatchId = match.matchId;
 
@@ -1595,27 +1595,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 ? 50 + (wc.status === "champion" ? 5 : wc.currentStageIndex) * 50
                 : 0)
             : (won ? 100 : 30);
-        if (currentUser) {
-            try {
-                const res = await window.GamingSession.fetch(`${API_PS}/match/complete`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ match, activeWorldCup: wc })
-                });
-                if (res.ok) {
-                    const json = await res.json();
-                    if (json.success && json.data && !json.data.isGuest) {
-                        xpEarned = json.data.xpEarned ?? xpEarned;
-                        profileState.stats = computeRates(json.data.stats || profileState.stats);
-                        profileState.playerStats = json.data.playerStats || profileState.playerStats;
-                        profileState.recentMatches = json.data.recentMatches || profileState.recentMatches;
-                        saveLocalProfile(profileState);
-                    }
-                }
-            } catch (_e) {}
-        }
 
-        // Populate Professional Result Modal
+        // Populate and display the after-game modal IMMEDIATELY without waiting on network/DB I/O
         document.getElementById("res-kicker").textContent = match.isSuddenDeath
             ? `${match.stageName.toUpperCase()} • SUDDEN DEATH (${match.playerKicks.length} KICKS)`
             : `${match.stageName.toUpperCase()} • FULL TIME`;
@@ -1651,11 +1632,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const goalsCount = match.playerKicks.filter((k) => k.outcome === "goal").length;
         const gkSavesCount = match.aiKicks.filter((k) => k.outcome === "saved").length;
-        document.getElementById("res-badges").innerHTML = `
-            <span class="ps-badge-pill">GOALS: ${goalsCount}/${match.playerKicks.length}</span>
-            <span class="ps-badge-pill">GK SAVES: ${gkSavesCount}/${match.aiKicks.length}</span>
-            ${xpEarned > 0 ? `<span class="ps-badge-pill">+${xpEarned} XP</span>` : ""}
-        `;
+        const renderResultBadges = (xpVal) => {
+            document.getElementById("res-badges").innerHTML = `
+                <span class="ps-badge-pill">GOALS: ${goalsCount}/${match.playerKicks.length}</span>
+                <span class="ps-badge-pill">GK SAVES: ${gkSavesCount}/${match.aiKicks.length}</span>
+                ${xpVal > 0 ? `<span class="ps-badge-pill">+${xpVal} XP</span>` : ""}
+            `;
+        };
+        renderResultBadges(xpEarned);
 
         const primaryBtn = document.getElementById("btn-res-primary");
         if (match.mode === "world_cup") {
@@ -1681,6 +1665,39 @@ document.addEventListener("DOMContentLoaded", () => {
 
         renderResumeBanner();
         showScreen("result");
+
+        // Persist match stats, World Cup bracket, and XP in the background without blocking UI
+        if (currentUser) {
+            const completedMatchSnapshot = match;
+            window.GamingSession.fetch(`${API_PS}/match/complete`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ match: completedMatchSnapshot, activeWorldCup: wc })
+            }).then(async (res) => {
+                if (!res.ok) return;
+                const json = await res.json();
+                if (json.success && json.data && !json.data.isGuest) {
+                    if (finishingMatchId === completedMatchSnapshot.matchId) {
+                        profileState.stats = computeRates(json.data.stats || profileState.stats);
+                        profileState.playerStats = json.data.playerStats || profileState.playerStats;
+                        profileState.recentMatches = json.data.recentMatches || profileState.recentMatches;
+                        saveLocalProfile(profileState);
+                        if (typeof json.data.totalXp === "number" && currentUser) {
+                            currentUser.xp = json.data.totalXp;
+                            currentUser.level = json.data.level ?? window.GamingSession?.calculateLevelFromXp(json.data.totalXp);
+                            updateNavUser(currentUser);
+                        }
+                        if (
+                            typeof json.data.xpEarned === "number" &&
+                            json.data.xpEarned !== xpEarned &&
+                            screens.result.classList.contains("active")
+                        ) {
+                            renderResultBadges(json.data.xpEarned);
+                        }
+                    }
+                }
+            }).catch(() => {});
+        }
     }
 
     document.getElementById("btn-res-menu").addEventListener("click", () => {
@@ -1803,6 +1820,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (playerNameEl) playerNameEl.textContent = "GUEST";
             if (playerStatusEl) playerStatusEl.classList.remove("is-active");
         }
+        window.GamingSession?.syncPlayerLevelBadge(currentUser);
     }
 
     async function refreshUserSession() {
@@ -1892,20 +1910,7 @@ document.addEventListener("DOMContentLoaded", () => {
             setMessage("");
             if (authStep === "account") {
                 authTitle.innerHTML = "PLAYER <span>PROFILE</span>";
-                authView.innerHTML = `
-                    <div class="auth-account">
-                        <div class="auth-account-badge">
-                            <div class="auth-account-info">
-                                <strong class="auth-account-username">@${currentUser?.username || "PLAYER"}</strong>
-                                <span class="auth-account-email">${currentUser?.email || "Authenticated User"}</span>
-                            </div>
-                            <div class="auth-account-xp">${currentUser?.xp || 0} XP</div>
-                        </div>
-                        <div class="auth-account-actions">
-                            <button class="game-secondary-button auth-logout-btn" type="button" data-auth-logout>LOG OUT</button>
-                        </div>
-                    </div>
-                `;
+                authView.innerHTML = window.GamingSession.renderAccountProfileHtml(currentUser, { showUpdatePassword: false });
                 if (navEl) navEl.hidden = true;
                 return;
             }

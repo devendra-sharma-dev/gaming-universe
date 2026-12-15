@@ -7,7 +7,6 @@
   <link rel="stylesheet" href="./css/main.css?v=email-otp-20260915-4">
   <link rel="stylesheet" href="./css/word-bomb.css?v=email-otp-20260915-8">
   <script src="./js/session.js?v=email-otp-20260915-4"></script>
-  <script src="/socket.io/socket.io.js"></script>
 </head>
 <body class="word-bomb-page">
   <header class="main-navigation">
@@ -29,7 +28,7 @@
     <nav class="navigation-links" aria-label="Main Navigation">
              <a href="./index.html" class="navigation-link">HOME</a>
              <a href="#" class="navigation-link active">WORD BOMB</a>
-             <a href="#" class="navigation-link" id="nav-leaderboard-btn">LEADERBOARD</a>
+             <a href="./leaderboard.html" class="navigation-link" id="nav-leaderboard-btn">LEADERBOARD</a>
            </nav>
     <div class="navigation-player" id="player-menu-button" role="button" tabindex="0" aria-label="Open account panel">
       <span class="player-status"></span>
@@ -52,78 +51,37 @@
   <main class="word-bomb-shell">
 
     <!-- ─────────────────────────────────────────────────────────────
-         SCREEN 1: LANDING PAGE & LOBBY BROWSER
+         SCREEN 1: LANDING PAGE
          ───────────────────────────────────────────────────────────── -->
     <section id="screen-landing" class="wb-screen active">
       <!-- HERO BANNER -->
       <div class="wb-hero-banner glass-panel">
         <img class="wb-hero-img" src="./assets/word-bomb-hero.jpg" alt="Word Bomb Hero Banner" onerror="this.style.display='none'">
         <div class="wb-hero-overlay">
-          <span class="game-kicker">GAME #002 / LIVE MULTIPLAYER</span>
+          <span class="game-kicker">GAME #002 / SOLO WORD ARENA</span>
           <h1 class="wb-hero-title">WORD <span>BOMB</span></h1>
-          <p class="wb-hero-subtitle">TYPE FAST. PASS THE CORE. SURVIVE THE BLAST.</p>
+          <p class="wb-hero-subtitle">TYPE FAST. DEFUSE THE CORE. SURVIVE THE BLAST.</p>
         </div>
       </div>
 
-      <!-- MATCH MODES -->
+      <!-- SOLO STREAK MODE -->
       <div class="wb-landing-grid">
-        <!-- SOLO STREAK -->
-        <div class="wb-mode-card glass-panel">
-          <div class="mode-icon">⚡</div>
-          <h3>SOLO STREAK</h3>
-          <p>Race the 20-second clock alone. Build an unbroken word streak and test your vocabulary under fire.</p>
-          <div class="solo-high-score-badge">
-            <span>🏆 HIGH SCORE:</span> <strong id="solo-high-score-display">0 WORDS</strong>
-          </div>
-          <button id="word-bomb-quick" class="game-action-button" type="button">START SOLO STREAK ▶</button>
-        </div>
-
-        <!-- CREATE ROOM (PUBLIC VS PRIVATE TOGGLE) -->
-        <div class="wb-mode-card glass-panel">
-          <div class="mode-icon">➕</div>
-          <h3>CREATE ROOM</h3>
-          <p>Host a match for up to 6 players. Choose public to list in live lobbies or private for code-only.</p>
-          <div class="room-visibility-toggle">
-            <label class="toggle-label">ROOM VISIBILITY:</label>
-            <div class="toggle-switch-group">
-              <button id="toggle-public-btn" class="toggle-btn active" type="button" data-visibility="public">🌐 PUBLIC</button>
-              <button id="toggle-private-btn" class="toggle-btn" type="button" data-visibility="private">🔒 PRIVATE</button>
+        <div class="wb-mode-card wb-solo-featured glass-panel">
+          <div class="wb-solo-info">
+            <div class="mode-icon">⚡</div>
+            <h3>SOLO STREAK</h3>
+            <p>Race the 20-second clock alone. Build an unbroken word streak and test your vocabulary under fire.</p>
+            <div class="solo-high-score-badge">
+              <span>🏆 HIGH SCORE:</span> <strong id="solo-high-score-display">0 WORDS</strong>
             </div>
           </div>
-          <button id="word-bomb-create" class="game-action-button" type="button">CREATE ROOM &amp; ENTER ▶</button>
-        </div>
-
-        <!-- JOIN PRIVATE ROOM WITH CODE -->
-        <div class="wb-mode-card glass-panel">
-          <div class="mode-icon">🔑</div>
-          <h3>JOIN BY CODE</h3>
-          <p>Enter a 6-character room code from a friend to join their private or public room.</p>
-          <div class="room-join-row">
-            <input id="word-bomb-code" maxlength="6" placeholder="ROOM CODE" autocomplete="off" aria-label="Room code">
-            <button id="word-bomb-join" class="game-secondary-button" type="button">JOIN ▶</button>
+          <div class="wb-solo-cta">
+            <button id="word-bomb-quick" class="game-action-button" type="button">START SOLO STREAK ▶</button>
           </div>
-          <div id="join-code-notice" class="join-code-notice" hidden style="display: none;"></div>
         </div>
       </div>
 
-      <!-- ACTIVE PUBLIC LOBBIES LIST (LIVE MATCHES) -->
-      <div class="wb-lobbies-section glass-panel">
-        <div class="lobbies-header">
-          <div>
-            <span class="game-kicker">LIVE MULTIPLAYER</span>
-            <h2>ACTIVE PUBLIC <span>LOBBIES</span></h2>
-            <p class="lobbies-desc">Open rooms waiting for players. Jump in and play live!</p>
-          </div>
-          <button id="lobbies-refresh-btn" class="game-secondary-button refresh-btn" type="button">🔄 REFRESH LOBBIES</button>
-        </div>
-
-        <div id="active-lobbies-container" class="active-lobbies-list">
-          <div class="lobbies-loading">Loading available lobbies...</div>
-        </div>
-        <div id="lobbies-notice" class="lobbies-notice" hidden style="display: none;"></div>
-      </div>
-
-      <!-- ARENA PROTOCOL / HOW TO PLAY (AFTER LIVE MULTIPLAYER) -->
+      <!-- ARENA PROTOCOL / HOW TO PLAY -->
       <div class="wb-protocol-panel glass-panel">
         <div class="wb-protocol-header">
           <div class="protocol-title-group">
@@ -133,9 +91,9 @@
           <!-- Compact Rule Pills (Graceful 2x2 on Mobile, 1-Row on Desktop) -->
           <div class="wb-rule-pills">
             <span class="rule-pill"><span class="pill-dot">●</span> <strong>3 LIVES</strong> PER RUN</span>
-            <span class="rule-pill"><span class="pill-dot">●</span> <strong>20s</strong> RAPID TURNS</span>
-            <span class="rule-pill"><span class="pill-dot">●</span> <strong>2–6</strong> PLAYERS</span>
+            <span class="rule-pill"><span class="pill-dot">●</span> <strong>20s</strong> FUSE TIMER</span>
             <span class="rule-pill"><span class="pill-dot">●</span> <strong>A–Z</strong> LIFE BONUS</span>
+            <span class="rule-pill"><span class="pill-dot">●</span> <strong>+10 XP</strong> / 5 WORDS</span>
           </div>
         </div>
 
@@ -163,8 +121,8 @@
               <span class="protocol-step-num">STEP 03</span>
               <span class="protocol-icon">🏆</span>
             </div>
-            <h3>PASS &amp; SURVIVE</h3>
-            <p>Turn passes clockwise. Miss a word and lose a life. Outlast rivals to claim victory!</p>
+            <h3>SURVIVE &amp; SCORE</h3>
+            <p>Keep your streak alive. Miss the clock and lose a life. Complete A–Z for an extra life!</p>
           </div>
         </div>
       </div>
@@ -173,42 +131,23 @@
     </section>
 
     <!-- ─────────────────────────────────────────────────────────────
-         SCREEN 2: IN-GAME ARENA & IN-GAME LOBBY UI
+         SCREEN 2: IN-GAME ARENA
          ───────────────────────────────────────────────────────────── -->
     <section id="screen-game" class="wb-screen" hidden>
       <!-- TOP STATUS BAR -->
       <div class="game-status-bar">
-        <button id="word-bomb-exit-btn" class="game-secondary-button exit-btn" type="button">← LEAVE ROOM</button>
+        <button id="word-bomb-exit-btn" class="game-secondary-button exit-btn" type="button">← EXIT RUN</button>
         <div class="game-status-info">
-          <span id="game-visibility-badge" class="visibility-badge">🌐 PUBLIC</span>
-          <span id="game-code-badge" class="room-badge" title="Click to copy code">ROOM: <strong id="game-room-code">—</strong></span>
-          <span id="game-players-badge" class="round-badge">1/6 PLAYERS</span>
+          <span id="game-visibility-badge" class="visibility-badge">🔥 SOLO STREAK</span>
         </div>
       </div>
 
-      <!-- GUEST RENAME BAR (IN LOBBY UNTIL GAME STARTS) -->
-      <div id="guest-rename-bar" class="guest-rename-bar" hidden style="display: none;">
-        <span>GUEST NAME:</span>
-        <div class="rename-input-wrap">
-          <input id="guest-rename-input" maxlength="15" placeholder="Enter custom name" autocomplete="off" aria-label="Guest name">
-          <button id="guest-rename-btn" class="game-secondary-button rename-btn" type="button">RENAME ✏️</button>
-        </div>
-      </div>
-
-      <!-- DEDICATED CIRCULAR ARENA (USERS & CENTER BOMB) -->
+      <!-- DEDICATED CIRCULAR ARENA (PLAYER & CENTER BOMB) -->
       <div class="arena-circle-container glass-panel" id="word-bomb-arena">
         <div class="player-orbit" id="word-bomb-orbit"></div>
 
-        <!-- CENTER BOMB WITH FIERY SPARK & REVOLVING NEEDLE -->
+        <!-- CENTER BOMB WITH FIERY SPARK -->
         <div class="bomb-center" id="word-bomb-center">
-          <!-- Revolving Pointer Needle passing through Bomb -->
-          <div class="bomb-pointer-orbit" id="word-bomb-pointer-orbit" aria-hidden="true">
-            <div class="bomb-pointer-needle" id="word-bomb-pointer">
-              <div class="needle-head">▲</div>
-              <div class="needle-line"></div>
-            </div>
-          </div>
-
           <!-- Fiery Bomb with burning fuse spark -->
           <div class="bomb-visual-container" id="word-bomb-visual">
             <div class="bomb-spark" id="word-bomb-spark" aria-hidden="true">
@@ -296,10 +235,10 @@
             </div>
           </div>
 
-          <!-- Active sequence or Lobby Status -->
+          <!-- Active sequence -->
           <strong class="bomb-sequence" id="word-bomb-sequence">—</strong>
 
-          <!-- Solo timer (hidden in multiplayer) -->
+          <!-- Solo timer -->
           <div class="bomb-timer-wrap" id="word-bomb-timer-wrap">
             <span id="word-bomb-timer">20.0</span><small>s</small>
           </div>
@@ -308,7 +247,7 @@
 
       <!-- BOTTOMMOST CONTROLS (ALWAYS UNDER ARENA) -->
       <div class="game-bottom-panel glass-panel">
-        <div class="word-bomb-turn" id="word-bomb-turn">WAITING IN LOBBY...</div>
+        <div class="word-bomb-turn" id="word-bomb-turn">KEEP THE CORE ALIVE</div>
 
         <!-- COMPACT A–Z ALPHABET TRACKER (INTEGRATED IN MAIN GAME PANEL) -->
         <div class="game-alphabet-strip" id="word-bomb-alphabet-grid" aria-label="A to Z Alphabet Tracker">
@@ -340,13 +279,7 @@
           <span class="alpha-chip" data-letter="z">Z</span>
         </div>
 
-        <!-- HOST START MATCH CONTROLS (VISIBLE ONLY IN LOBBY) -->
-        <div id="lobby-host-controls" class="lobby-host-controls" hidden style="display: none;">
-          <button id="word-bomb-host-start" class="game-action-button start-btn" type="button">START GAME ▶</button>
-          <p id="lobby-host-hint" class="lobby-host-hint">Need at least 2 players to begin.</p>
-        </div>
-
-        <!-- IN-GAME WORD SUBMISSION FORM (ACTIVE MATCH ONLY) -->
+        <!-- IN-GAME WORD SUBMISSION FORM -->
         <form id="word-bomb-form" class="word-bomb-form" hidden style="display: none;">
           <input id="word-bomb-input" required minlength="3" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="TYPE A WORD CONTAINING SEQUENCE" aria-label="Word">
           <button class="game-action-button" type="submit">SUBMIT</button>
@@ -371,26 +304,20 @@
     <div class="wb-modal-card glass-panel">
       <div class="modal-header">
         <span class="modal-emoji" id="modal-emoji">🏆</span>
-        <h2 id="modal-title">ARENA CONCLUDED</h2>
-        <p id="modal-subtitle" class="modal-sub">Winner crowned in the arena.</p>
+        <h2 id="modal-title">SOLO RUN COMPLETE</h2>
+        <p id="modal-subtitle" class="modal-sub" hidden style="display: none;"></p>
       </div>
 
       <!-- User-Specific XP & Reward Highlight -->
       <div class="modal-reward-card" id="modal-reward-box">
         <div id="modal-solo-score" class="modal-solo-score" hidden style="display: none;">Score: 0</div>
-        <div class="reward-xp-pill" id="modal-reward-header"><span id="modal-xp-val">+0 XP</span> <span id="modal-reward-status">EARNED</span></div>
+        <div class="reward-xp-pill" id="modal-reward-header"><span id="modal-xp-val">+0 XP</span> <span id="modal-reward-status">STREAK SUMMARY</span></div>
         <div class="reward-total" id="modal-total-xp">PLAYER TOTAL: —</div>
-      </div>
-
-      <!-- Standings list with current user highlight and rankings -->
-      <div class="modal-standings-box" id="modal-standings-box">
-        <h4>MATCH RESULTS</h4>
-        <ul id="modal-standings-list" class="modal-standings"></ul>
       </div>
 
       <!-- Modal Actions -->
       <div class="modal-actions">
-        <button id="modal-play-again" class="game-action-button" type="button">REPLAY ROOM 🔁</button>
+        <button id="modal-play-again" class="game-action-button" type="button">PLAY AGAIN 🔁</button>
         <button id="modal-close" class="game-secondary-button" type="button">MAIN MENU 🏠</button>
       </div>
     </div>

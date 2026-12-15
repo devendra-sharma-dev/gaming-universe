@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const express = require("express");
+const mongoose = require("mongoose");
 
 const TicTacToeMatch = require("../models/TicTacToeMatch");
 const User = require("../models/User");
@@ -9,7 +10,9 @@ const {
     chooseInfiniteComputerMove,
     getBoardResult
 } = require("../games/ticTacToe");
-const { awardTicTacToeWinXp, TIC_TAC_TOE_WIN_XP } = require("../services/xp");
+const { awardTicTacToeWinXp, awardUserXp, TIC_TAC_TOE_WIN_XP } = require("../services/xp");
+const { recordGamePerformance } = require("../services/leaderboard");
+const { calculateLevelFromXp } = require("../utils/level");
 const createHttpError = require("../utils/httpError");
 const { games } = require("../games/registry");
 
@@ -48,6 +51,7 @@ const toPublicMatch = (match, totalXp = null) => ({
     xpAwarded: totalXp !== null,
     xpEarned: totalXp !== null ? TIC_TAC_TOE_WIN_XP : 0,
     totalXp,
+    level: totalXp !== null ? calculateLevelFromXp(totalXp) : null,
     players: match.players.map((player) => ({
         username: player.username,
         symbol: player.symbol
@@ -85,176 +89,6 @@ router.get("/word-bomb/substrings", (_request, response) => {
     response.sendFile(file);
 });
 
-
-const wordBombRooms = require("../services/wordBombRooms");
-
-const getWordBombActor = async (req) => {
-    if (req.user) {
-        return {
-            id: req.user._id.toString(),
-            userId: req.user._id.toString(),
-            username: req.user.username,
-            isGuest: false
-        };
-    }
-    const session = req.session;
-    if (session?.userId) {
-        const skipUserLookup =
-            req.path === "/word-bomb/room/start" ||
-            req.path === "/word-bomb/room/rematch" ||
-            req.path === "/word-bomb/room/submit" ||
-            req.path === "/word-bomb/room/leave";
-        if (skipUserLookup) {
-            return {
-                id: String(session.userId),
-                userId: String(session.userId),
-                username: req.body?.username || "PLAYER",
-                isGuest: false
-            };
-        }
-        try {
-            const user = await User.findById(session.userId).select("username").lean();
-            if (user) {
-                return {
-                    id: user._id.toString(),
-                    userId: user._id.toString(),
-                    username: user.username,
-                    isGuest: false
-                };
-            }
-        } catch (_e) {}
-    }
-    const token = req.headers["x-browser-session"] || req.body?.browserToken;
-    const actorId = token ? `guest:${token.slice(0, 16)}` : `guest:${crypto.randomUUID()}`;
-    const actorName = req.body?.username || (token ? `Guest${token.slice(0, 6).toUpperCase()}` : "GUEST");
-    return {
-        id: actorId,
-        userId: null,
-        username: actorName,
-        isGuest: true
-    };
-};
-
-router.get(
-    "/word-bomb/lobbies",
-    asyncRoute(async (_request, response) => {
-        response.setHeader("Cache-Control", "no-store");
-        const lobbies = await wordBombRooms.getActiveLobbies();
-        response.json({ success: true, data: { lobbies } });
-    })
-);
-
-router.post(
-    "/word-bomb/room/create",
-    asyncRoute(async (request, response) => {
-        const actor = await getWordBombActor(request);
-        const isPublic = request.body?.isPublic !== false;
-        const room = await wordBombRooms.createRoom(actor, isPublic);
-        response.json({ success: true, data: { room, actor } });
-    })
-);
-
-router.post(
-    "/word-bomb/room/join",
-    asyncRoute(async (request, response) => {
-        const actor = await getWordBombActor(request);
-        const code = String(request.body?.code || "").trim().toUpperCase();
-        try {
-            const room = await wordBombRooms.joinRoom(actor, code);
-            response.json({ success: true, data: { room, actor } });
-        } catch (err) {
-            response.status(400).json({
-                success: false,
-                error: { message: err.message, isFull: Boolean(err.isFull) }
-            });
-        }
-    })
-);
-
-router.get(
-    "/word-bomb/room/:code",
-    asyncRoute(async (request, response) => {
-        response.setHeader("Cache-Control", "no-store");
-        const code = String(request.params?.code || "").trim().toUpperCase();
-        const graceMs = request.query?.settle === "1" ? 250 : 0;
-        const viewerId = typeof request.query?.pid === "string" && request.query.pid.trim()
-            ? request.query.pid.trim()
-            : null;
-        const room = await wordBombRooms.getRoomState(code, graceMs, viewerId);
-        if (!room) {
-            return response.status(404).json({ success: false, error: { message: "Room not found." } });
-        }
-        response.json({ success: true, data: { room } });
-    })
-);
-
-router.post(
-    "/word-bomb/room/start",
-    asyncRoute(async (request, response) => {
-        const actor = await getWordBombActor(request);
-        const code = String(request.body?.code || "").trim().toUpperCase();
-        try {
-            const room = await wordBombRooms.startRoom(actor, code);
-            response.json({ success: true, data: { room } });
-        } catch (err) {
-            response.status(400).json({ success: false, error: { message: err.message } });
-        }
-    })
-);
-
-router.post(
-    "/word-bomb/room/submit",
-    asyncRoute(async (request, response) => {
-        const actor = await getWordBombActor(request);
-        const code = String(request.body?.code || "").trim().toUpperCase();
-        const word = request.body?.word;
-        try {
-            const result = await wordBombRooms.submitWord(actor, code, word);
-            response.json({ success: true, data: result });
-        } catch (err) {
-            response.status(400).json({ success: false, error: { message: err.message } });
-        }
-    })
-);
-
-router.post(
-    "/word-bomb/room/rename",
-    asyncRoute(async (request, response) => {
-        const actor = await getWordBombActor(request);
-        const code = String(request.body?.code || "").trim().toUpperCase();
-        try {
-            const room = await wordBombRooms.renameGuest(actor, code, request.body?.username);
-            response.json({ success: true, data: { room } });
-        } catch (err) {
-            response.status(400).json({ success: false, error: { message: err.message } });
-        }
-    })
-);
-
-router.post(
-    "/word-bomb/room/rematch",
-    asyncRoute(async (request, response) => {
-        const actor = await getWordBombActor(request);
-        const code = String(request.body?.code || "").trim().toUpperCase();
-        try {
-            const room = await wordBombRooms.rematchRoom(actor, code);
-            response.json({ success: true, data: { room } });
-        } catch (err) {
-            response.status(400).json({ success: false, error: { message: err.message } });
-        }
-    })
-);
-
-router.post(
-    "/word-bomb/room/leave",
-    asyncRoute(async (request, response) => {
-        const actor = await getWordBombActor(request);
-        const code = String(request.body?.code || "").trim().toUpperCase();
-        await wordBombRooms.leaveRoom(actor, code);
-        response.json({ success: true });
-    })
-);
-
 router.use(requireAuth);
 
 router.post(
@@ -269,23 +103,32 @@ router.post(
                 data: {
                     xpEarned: 0,
                     totalXp: request.user.xp,
+                    level: calculateLevelFromXp(request.user.xp || 0),
                     wordBombHighScore: request.user.wordBombHighScore || 0
                 }
             });
         }
-        const update = {};
-        if (validXp > 0) update.$inc = { xp: validXp };
-        if (soloScore > 0) update.$max = { wordBombHighScore: soloScore };
-        const user = await User.findByIdAndUpdate(
-            request.user._id,
-            update,
-            { new: true }
-        ).select("xp username wordBombHighScore");
+        const user = await awardUserXp(request.user._id, validXp, {
+            maxUpdate: soloScore > 0 ? { wordBombHighScore: soloScore } : null,
+            select: "xp level username wordBombHighScore"
+        });
+        if (soloScore > 0 && mongoose.connection.readyState === 1) {
+            await recordGamePerformance({
+                userId: request.user._id,
+                gameId: "word-bomb",
+                primaryScore: soloScore,
+                tieBreaker: validXp,
+                skipDedupe: true,
+                achievedAt: new Date()
+            }).catch(() => {});
+        }
+        const totalXp = user ? user.xp : (request.user.xp + validXp);
         response.json({
             success: true,
             data: {
                 xpEarned: validXp,
-                totalXp: user ? user.xp : (request.user.xp + validXp),
+                totalXp,
+                level: user ? user.level : calculateLevelFromXp(totalXp),
                 wordBombHighScore: user ? (user.wordBombHighScore || 0) : Math.max(request.user.wordBombHighScore || 0, soloScore)
             }
         });
@@ -307,6 +150,16 @@ router.post(
             { $max: { wordBombHighScore: score } },
             { new: true }
         ).select("wordBombHighScore");
+        if (score > 0 && mongoose.connection.readyState === 1) {
+            await recordGamePerformance({
+                userId: request.user._id,
+                gameId: "word-bomb",
+                primaryScore: score,
+                tieBreaker: 0,
+                skipDedupe: true,
+                achievedAt: new Date()
+            }).catch(() => {});
+        }
         response.json({
             success: true,
             data: { wordBombHighScore: user ? (user.wordBombHighScore || 0) : Math.max(request.user.wordBombHighScore || 0, score) }
@@ -321,22 +174,36 @@ router.post(
         if (xpEarned <= 0) {
             return response.json({
                 success: true,
-                data: { xpEarned: 0, totalXp: request.user.xp }
+                data: {
+                    xpEarned: 0,
+                    totalXp: request.user.xp,
+                    level: calculateLevelFromXp(request.user.xp || 0)
+                }
             });
         }
 
         const validXp = Math.min(xpEarned, 2000);
-        const user = await User.findByIdAndUpdate(
-            request.user._id,
-            { $inc: { xp: validXp } },
-            { new: true }
-        ).select("xp username");
+        const runs = Math.max(0, Math.min(parseInt(request.body?.runs, 10) || 0, 500));
+        const sixes = Math.max(0, Math.min(parseInt(request.body?.sixes, 10) || 0, 50));
+        const user = await awardUserXp(request.user._id, validXp, { select: "xp level username" });
+        if (runs > 0 && mongoose.connection.readyState === 1) {
+            await recordGamePerformance({
+                userId: request.user._id,
+                gameId: "cricket",
+                primaryScore: runs,
+                tieBreaker: sixes,
+                skipDedupe: true,
+                achievedAt: new Date()
+            }).catch(() => {});
+        }
+        const totalXp = user ? user.xp : (request.user.xp + validXp);
 
         response.json({
             success: true,
             data: {
                 xpEarned: validXp,
-                totalXp: user ? user.xp : (request.user.xp + validXp)
+                totalXp,
+                level: user ? user.level : calculateLevelFromXp(totalXp)
             }
         });
     })

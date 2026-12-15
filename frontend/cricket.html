@@ -56,7 +56,7 @@ canvas {
     <nav class="navigation-links" aria-label="Main Navigation">
                <a href="./index.html" class="navigation-link">HOME</a>
                <a href="./cricket.html" class="navigation-link active" aria-current="page">CRICKET</a>
-               <a href="#" class="navigation-link" id="nav-leaderboard-btn">LEADERBOARD</a>
+               <a href="./leaderboard.html" class="navigation-link" id="nav-leaderboard-btn">LEADERBOARD</a>
            </nav>
 
     <div class="navigation-player" id="player-menu-button" role="button" tabindex="0" aria-label="Open account panel">
@@ -2611,14 +2611,17 @@ async function awardCricketXp(amount) {
         const res = await window.GamingSession.fetch(`${origin}/api/v1/games/cricket/award-xp`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ xpEarned: amount })
+            body: JSON.stringify({ xpEarned: amount, runs: G.runs || 0, sixes: G.sixes || 0 })
         });
         if (res.ok) {
             const body = await res.json();
             const total = body?.data?.totalXp;
             if (typeof total === 'number') {
                 if (!currentUser) currentUser = {};
+                if (!currentUser) currentUser = {};
                 currentUser.xp = total;
+                currentUser.level = body?.data?.level ?? window.GamingSession?.calculateLevelFromXp(total);
+                window.GamingSession?.syncPlayerLevelBadge(currentUser);
                 if (G.xpSummary) G.xpSummary.awarded = true;
             }
         }
@@ -2921,6 +2924,7 @@ function updateNavUser(user) {
         if (playerNameEl) playerNameEl.textContent = 'GUEST';
         if (playerStatusEl) playerStatusEl.classList.remove('is-active');
     }
+    window.GamingSession?.syncPlayerLevelBadge(currentUser);
 }
 
 async function refreshUserSession() {
@@ -3051,21 +3055,7 @@ refreshUserSession();
         if (authStep === 'account') {
             authTitle.innerHTML = 'PLAYER <span>PROFILE</span>';
             setMessage('Manage your player profile and security credentials.');
-            authView.innerHTML = `
-                <div class="auth-account">
-                    <div class="auth-account-badge">
-                        <div class="auth-account-info">
-                            <strong class="auth-account-username">@${currentUser?.username || 'PLAYER'}</strong>
-                            <span class="auth-account-email">${currentUser?.email || 'Authenticated User'}</span>
-                        </div>
-                        <div class="auth-account-xp">${currentUser?.xp || 0} XP</div>
-                    </div>
-                    <div class="auth-account-actions">
-                        <button class="game-action-button auth-update-pw-btn" type="button" data-auth-start-update-pw>UPDATE PASSWORD</button>
-                        <button class="game-secondary-button auth-logout-btn" type="button" data-auth-logout>LOG OUT</button>
-                    </div>
-                </div>
-            `;
+            authView.innerHTML = window.GamingSession.renderAccountProfileHtml(currentUser, { showUpdatePassword: true });
             if (navEl) navEl.hidden = true;
             return;
         }

@@ -42,6 +42,8 @@ window.PuzzleQuest = (() => {
             if (resp.ok) {
                 const json = await resp.json();
                 const user = json.data?.user || json.data;
+                window.PuzzleQuestCurrentUser = user?.username ? user : null;
+                window.GamingSession?.syncPlayerLevelBadge(window.PuzzleQuestCurrentUser);
                 const name = user?.username;
                 if (name) {
                     const playerNameEl = document.getElementById("pq-player-name");

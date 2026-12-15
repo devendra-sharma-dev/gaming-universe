@@ -11,12 +11,12 @@ const connectDatabase = require("./config/database");
 const User = require("./models/User");
 const { Server } = require("socket.io");
 const { attachTicTacToe } = require("./realtime/ticTacToe");
-const { attachWordBomb } = require("./realtime/wordBomb");
 const { attachHostedGames } = require("./realtime/hosted");
 const { allowedOrigins, isAllowedOrigin } = require("./config/origins");
 const crypto = require("crypto");
 const OtpCode = require("./models/OtpCode");
 const { matchesBrowserSession } = require("./services/browserSession");
+const { calculateLevelFromXp } = require("./utils/level");
 const guestNames = new Set();
 
 const createGuestName = () => {
@@ -97,6 +97,7 @@ const createGameServer = ({ shared = Boolean(process.env.VERCEL) } = {}) => {
                     id: `guest:${crypto.randomUUID()}`,
                     username: createGuestName(),
                     xp: 0,
+                    level: 1,
                     isGuest: true
                 };
                 next();
@@ -104,7 +105,7 @@ const createGameServer = ({ shared = Boolean(process.env.VERCEL) } = {}) => {
             }
 
             const user = await User.findById(session.userId).select(
-                "username xp"
+                "username xp level"
             ).lean();
 
             if (!user) {
@@ -118,6 +119,7 @@ const createGameServer = ({ shared = Boolean(process.env.VERCEL) } = {}) => {
                 id: user._id.toString(),
                 username: user.username,
                 xp: user.xp,
+                level: calculateLevelFromXp(user.xp || 0),
                 isGuest: false
             };
 
@@ -146,7 +148,6 @@ const createGameServer = ({ shared = Boolean(process.env.VERCEL) } = {}) => {
         }
     });
 
-    attachWordBomb(io);
     if (shared) initializeGames = attachHostedGames(io, ready);
     else {
         attachTicTacToe(io);

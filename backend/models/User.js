@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { calculateLevelFromXp } = require("../utils/level");
 
 const userSchema = new mongoose.Schema(
     {
@@ -52,6 +53,18 @@ const userSchema = new mongoose.Schema(
             min: 0
         },
 
+        level: {
+            type: Number,
+            default: 1,
+            min: 1
+        },
+
+        notifiedLevel: {
+            type: Number,
+            default: 1,
+            min: 1
+        },
+
         wordBombHighScore: {
             type: Number,
             default: 0,
@@ -68,16 +81,25 @@ const userSchema = new mongoose.Schema(
         toJSON: {
             transform: (_document, returnedObject) => {
                 delete returnedObject.passwordHash;
+                returnedObject.level = calculateLevelFromXp(returnedObject.xp || 0);
+                returnedObject.notifiedLevel = Math.max(1, Number(returnedObject.notifiedLevel) || 1);
                 return returnedObject;
             }
         },
         toObject: {
             transform: (_document, returnedObject) => {
                 delete returnedObject.passwordHash;
+                returnedObject.level = calculateLevelFromXp(returnedObject.xp || 0);
+                returnedObject.notifiedLevel = Math.max(1, Number(returnedObject.notifiedLevel) || 1);
                 return returnedObject;
             }
         }
     }
 );
+
+userSchema.pre("save", function syncLevelFromXp(next) {
+    this.level = calculateLevelFromXp(this.xp || 0);
+    next();
+});
 
 module.exports = mongoose.models.User || mongoose.model("User", userSchema);
