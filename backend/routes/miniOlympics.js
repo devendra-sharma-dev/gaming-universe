@@ -19,7 +19,6 @@ const {
 const MiniOlympicsCompetition = require("../models/MiniOlympicsCompetition");
 const User = require("../models/User");
 const { awardUserXp } = require("../services/xp");
-const { recordGamePerformance } = require("../services/leaderboard");
 const mongoose = require("mongoose");
 const createHttpError = require("../utils/httpError");
 
@@ -288,16 +287,6 @@ router.post(
                         savedDoc = savedDoc || {};
                         savedDoc._totalXp = updatedUser.xp;
                         savedDoc._level = updatedUser.level;
-                    }
-                    if (playerStanding) {
-                        await recordGamePerformance({
-                            userId,
-                            gameId: "mini-olympics",
-                            primaryScore: playerStanding.totalPoints || 0,
-                            tieBreaker: playerStanding.gold || 0,
-                            sessionRef: String(comp.competitionId),
-                            achievedAt: comp.completedAt || new Date()
-                        }).catch(() => {});
                     }
                 }
             }

@@ -1,8 +1,7 @@
 /**
  * GAMING UNIVERSE - LEADERBOARD PAGE & NAVIGATION
- * Replaces the legacy popup modal with a dedicated leaderboard page supporting:
+ * Dedicated global XP leaderboard page supporting:
  * - Time Periods: Daily | Weekly | All Time (Asia/Kolkata IST schedule)
- * - Scopes: Global (XP) | By Game (configurable game-specific metrics)
  */
 (() => {
     "use strict";
@@ -33,10 +32,7 @@
         const bodyEl = document.getElementById("lb-page-body");
         const tableTitleEl = document.getElementById("lb-table-title");
         const resetLabelEl = document.getElementById("lb-reset-label");
-        const gamePickerEl = document.getElementById("lb-game-picker");
-        const gameSelectEl = document.getElementById("lb-game-select");
         const periodBtns = Array.from(document.querySelectorAll("[data-lb-period]"));
-        const scopeBtns = Array.from(document.querySelectorAll("[data-lb-scope]"));
 
         const escapeHtml = (value) => String(value ?? "")
             .replace(/&/g, "&amp;")
@@ -318,24 +314,15 @@
         const params = new URLSearchParams(window.location.search);
         const validPeriods = new Set(["daily", "weekly", "all-time"]);
         const state = {
-            period: validPeriods.has(params.get("period")) ? params.get("period") : "all-time",
-            scope: params.get("scope") === "game" ? "game" : "global",
-            gameId: params.get("game") || "",
-            games: []
+            period: validPeriods.has(params.get("period")) ? params.get("period") : "all-time"
         };
         let requestRevision = 0;
 
         const formatPeriodTitle = (period) => (period === "daily" ? "Daily" : period === "weekly" ? "Weekly" : "All-Time");
 
-        const updateTableTitle = (gameTitle = null) => {
+        const updateTableTitle = () => {
             if (!tableTitleEl) return;
-            const periodLabel = formatPeriodTitle(state.period);
-            if (state.scope === "game") {
-                const selectedGame = gameTitle || state.games.find((g) => g.gameId === state.gameId)?.title || "Game";
-                tableTitleEl.textContent = `${periodLabel} ${selectedGame} Rankings`;
-            } else {
-                tableTitleEl.textContent = `${periodLabel} Global Rankings`;
-            }
+            tableTitleEl.textContent = `${formatPeriodTitle(state.period)} Global Rankings`;
         };
 
         const syncControlUi = () => {
@@ -344,24 +331,9 @@
                 btn.classList.toggle("active", active);
                 btn.setAttribute("aria-selected", active ? "true" : "false");
             });
-            scopeBtns.forEach((btn) => {
-                const active = btn.dataset.lbScope === state.scope;
-                btn.classList.toggle("active", active);
-                btn.setAttribute("aria-selected", active ? "true" : "false");
-            });
-            if (gamePickerEl) {
-                gamePickerEl.hidden = state.scope !== "game";
-            }
-            if (gameSelectEl && state.gameId) {
-                gameSelectEl.value = state.gameId;
-            }
             updateTableTitle();
             const nextParams = new URLSearchParams();
             nextParams.set("period", state.period);
-            nextParams.set("scope", state.scope);
-            if (state.scope === "game" && state.gameId) {
-                nextParams.set("game", state.gameId);
-            }
             const newUrl = `${window.location.pathname}?${nextParams.toString()}`;
             window.history.replaceState(null, "", newUrl);
         };
@@ -391,12 +363,11 @@
         const renderLeaderboard = (data) => {
             const entries = data.leaderboard || [];
             const currentUser = data.currentUser;
-            const isGame = data.scope === "game";
 
             if (resetLabelEl && data.periodInfo?.resetLabel) {
                 resetLabelEl.textContent = data.periodInfo.resetLabel;
             }
-            updateTableTitle(isGame && data.game ? data.game.title : null);
+            updateTableTitle();
 
             const renderUserBanner = () => {
                 if (!currentUser) {
@@ -413,12 +384,10 @@
                 }
                 const rankDisplay = currentUser.isRanked && currentUser.rank ? `#${currentUser.rank}` : "—";
                 const subCopy = currentUser.isRanked
-                    ? (currentUser.inTop100 ? "Ranked in Top 100" : "Your current position outside the Top 100")
-                    : (isGame
-                        ? `Complete a valid ${data.game?.title || "game"} session in this period to rank`
-                        : "Earn XP during this period to enter the rankings");
+                    ? "Your current position outside the Top 100"
+                    : "Earn XP during this period to enter the rankings";
                 return `
-                    <div class="lb-user-banner ${currentUser.inTop100 ? "in-top-20" : "outside-top-20"}">
+                    <div class="lb-user-banner outside-top-20">
                         <div class="lb-user-banner-rank">
                             <span class="lb-ub-label">YOUR RANK</span>
                             <strong>${rankDisplay}</strong>
@@ -434,7 +403,6 @@
                         </div>
                         <div class="lb-user-banner-xp">
                             <strong>${escapeHtml(currentUser.displayValue)}</strong>
-                            ${currentUser.secondaryValue ? `<small>${escapeHtml(currentUser.secondaryValue)}</small>` : ""}
                         </div>
                     </div>
                 `;
@@ -445,7 +413,7 @@
                     <div class="lb-empty glass-panel">
                         <span class="lb-empty-icon" aria-hidden="true">🏆</span>
                         <h3>NO RANKED PLAYERS YET</h3>
-                        <p>Be the first to set a record for this ${isGame ? "game and " : ""}time period!</p>
+                        <p>Be the first to set a record for this time period!</p>
                     </div>
                     ${renderUserBanner()}
                 `;
@@ -473,13 +441,11 @@
                         <td class="lb-col-level"><span class="lb-lvl-pill">LVL ${u.level}</span></td>
                         <td class="lb-col-xp">
                             <strong>${escapeHtml(u.displayValue)}</strong>
-                            ${u.secondaryValue ? `<small class="lb-tie-sub">${escapeHtml(u.secondaryValue)}</small>` : ""}
                         </td>
                     </tr>
                 `;
             }).join("");
 
-            const metricHeader = isGame && data.game ? data.game.metricLabel.toUpperCase() : "XP";
             const tableHtml = `
                 <div class="lb-table-scroll">
                     <table class="lb-table">
@@ -488,7 +454,7 @@
                                 <th class="lb-col-rank">RANK</th>
                                 <th class="lb-col-player-head">PLAYER</th>
                                 <th class="lb-col-level">LEVEL</th>
-                                <th class="lb-col-xp">${escapeHtml(metricHeader)}</th>
+                                <th class="lb-col-xp">XP</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -506,56 +472,15 @@
             `;
         };
 
-        let gamesLoadPromise = null;
-        const ensureGamesLoaded = async () => {
-            if (state.games.length > 0) return state.games;
-            if (!gamesLoadPromise) {
-                gamesLoadPromise = fetchApi("/leaderboard/games")
-                    .then((data) => {
-                        state.games = data.games || [];
-                        if (gameSelectEl) {
-                            gameSelectEl.innerHTML = state.games
-                                .map((g) => `<option value="${escapeHtml(g.gameId)}">${escapeHtml(g.title)}</option>`)
-                                .join("");
-                        }
-                        if (!state.gameId || !state.games.some((g) => g.gameId === state.gameId)) {
-                            state.gameId = state.games[0]?.gameId || "";
-                        }
-                        if (gameSelectEl && state.gameId) {
-                            gameSelectEl.value = state.gameId;
-                        }
-                        return state.games;
-                    })
-                    .catch((err) => {
-                        gamesLoadPromise = null;
-                        throw err;
-                    });
-            }
-            return gamesLoadPromise;
-        };
-
         async function loadLeaderboard() {
             const revision = ++requestRevision;
             syncControlUi();
             renderSkeleton();
 
             try {
-                if (state.scope === "game") {
-                    await ensureGamesLoaded();
-                    if (revision !== requestRevision) return;
-                    syncControlUi();
-                    if (!state.gameId) {
-                        renderError("No games configured for By Game leaderboard.");
-                        return;
-                    }
-                    const data = await fetchApi(`/leaderboard/game/${encodeURIComponent(state.gameId)}?period=${encodeURIComponent(state.period)}`);
-                    if (revision !== requestRevision) return;
-                    renderLeaderboard(data);
-                } else {
-                    const data = await fetchApi(`/leaderboard/global?period=${encodeURIComponent(state.period)}`);
-                    if (revision !== requestRevision) return;
-                    renderLeaderboard(data);
-                }
+                const data = await fetchApi(`/leaderboard/global?period=${encodeURIComponent(state.period)}`);
+                if (revision !== requestRevision) return;
+                renderLeaderboard(data);
             } catch (err) {
                 if (revision !== requestRevision) return;
                 renderError(err.message);
@@ -571,22 +496,6 @@
             });
         });
 
-        scopeBtns.forEach((btn) => {
-            btn.addEventListener("click", () => {
-                const nextScope = btn.dataset.lbScope;
-                if (!nextScope || nextScope === state.scope) return;
-                state.scope = nextScope;
-                loadLeaderboard();
-            });
-        });
-
-        gameSelectEl?.addEventListener("change", () => {
-            if (!gameSelectEl.value || gameSelectEl.value === state.gameId) return;
-            state.gameId = gameSelectEl.value;
-            loadLeaderboard();
-        });
-
-        ensureGamesLoaded().catch(() => {});
         loadLeaderboard();
     };
 

@@ -6,7 +6,6 @@ const createHttpError = require("../utils/httpError");
 const EstimateItAttempt = require("../models/EstimateItAttempt");
 const User = require("../models/User");
 const { awardUserXp } = require("../services/xp");
-const { recordGamePerformance } = require("../services/leaderboard");
 const { calculateLevelFromXp } = require("../utils/level");
 const { getGameDate, getOrAssignDailyQuestions } = require("../services/estimateItDaily");
 const {
@@ -194,20 +193,6 @@ router.post("/daily/submit", asyncRoute(async (req, res) => {
         if (!updatedAttempt) {
             throw createHttpError(409, "This round has already been submitted.");
         }
-
-        const roundsArr = Array.isArray(updatedAttempt.rounds) ? updatedAttempt.rounds : [];
-        const avgError = roundsArr.length > 0
-            ? Number((roundsArr.reduce((sum, r) => sum + (Number(r.percentageError) || 0), 0) / roundsArr.length).toFixed(2))
-            : 100;
-        await recordGamePerformance({
-            userId: req.user._id,
-            gameId: "estimate-it",
-            primaryScore: avgError,
-            tieBreaker: nextTotalXp,
-            sessionRef: String(updatedAttempt._id),
-            achievedAt: updatedAttempt.completedAt || new Date(),
-            meta: { avgError, totalXp: nextTotalXp }
-        }).catch(() => {});
 
         let totalUserXp = null;
         let totalUserLevel = null;

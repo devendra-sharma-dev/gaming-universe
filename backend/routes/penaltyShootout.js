@@ -6,7 +6,6 @@ const mongoose = require("mongoose");
 const PenaltyShootoutProfile = require("../models/PenaltyShootoutProfile");
 const User = require("../models/User");
 const { awardUserXp } = require("../services/xp");
-const { recordGamePerformance } = require("../services/leaderboard");
 const { calculateLevelFromXp } = require("../utils/level");
 const createHttpError = require("../utils/httpError");
 const {
@@ -217,19 +216,6 @@ router.post(
                 ? awardUserXp(userId, awardedXp)
                 : Promise.resolve(null)
         ]);
-        if (!alreadyRecorded && isDbConnected()) {
-            const goalsScored = playerKicks.filter((k) => k.outcome === "goal").length;
-            const accuracy = Number(((goalsScored / Math.max(1, playerKicks.length)) * 100).toFixed(1));
-            await recordGamePerformance({
-                userId,
-                gameId: "penalty-shootout",
-                primaryScore: goalsScored,
-                tieBreaker: accuracy,
-                sessionRef: String(match.matchId),
-                achievedAt: new Date(),
-                meta: { goals: goalsScored, kicks: playerKicks.length, accuracy, won: match.winner === "player" }
-            }).catch(() => {});
-        }
         if (updatedUser) {
             totalXp = updatedUser.xp;
         }

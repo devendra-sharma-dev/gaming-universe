@@ -5,7 +5,6 @@ const mongoose = require("mongoose");
 const PuzzleQuestProgress = require("../models/PuzzleQuestProgress");
 const User = require("../models/User");
 const { awardUserXp } = require("../services/xp");
-const { recordGamePerformance } = require("../services/leaderboard");
 const createHttpError = require("../utils/httpError");
 const { LEVEL_XP } = require("../games/puzzleQuest/catalog");
 
@@ -193,15 +192,6 @@ router.post(
         }
 
         await progress.save();
-        await recordGamePerformance({
-            userId,
-            gameId: "puzzle-quest",
-            primaryScore: progressionLevel,
-            tieBreaker: timeTaken > 0 ? Math.round(timeTaken) : 999999,
-            achievedAt: new Date(),
-            skipDedupe: true,
-            meta: { level: progressionLevel, timeTaken, moves }
-        }).catch(() => {});
 
         const bestTimes = {};
         for (const [key, value] of progress.bestTimes.entries()) {

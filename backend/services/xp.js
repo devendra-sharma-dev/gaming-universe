@@ -4,7 +4,7 @@ const User = require("../models/User");
 const TicTacToeMatch = require("../models/TicTacToeMatch");
 const EstimateItAttempt = require("../models/EstimateItAttempt");
 const { calculateLevelFromXp } = require("../utils/level");
-const { recordPeriodXp, recordCumulativeGameWin } = require("./leaderboard");
+const { recordPeriodXp } = require("./leaderboard");
 
 const TIC_TAC_TOE_WIN_XP = 30;
 
@@ -98,21 +98,6 @@ const awardTicTacToeWinXp = async ({ matchId, userId }) => {
             }
 
             totalXp = updatedUser.xp;
-
-            if (mongoose.connection.readyState === 1) {
-                const winnerSymbol = claimedMatch.winnerSymbol || "X";
-                const movesCount = Array.isArray(claimedMatch.board)
-                    ? claimedMatch.board.filter((cell) => cell === winnerSymbol).length
-                    : 0;
-                await recordCumulativeGameWin({
-                    userId,
-                    gameId: "tic-tac-toe",
-                    movesCount,
-                    sessionRef: String(matchId),
-                    achievedAt: new Date(),
-                    session
-                });
-            }
         });
     } finally {
         await session.endSession();

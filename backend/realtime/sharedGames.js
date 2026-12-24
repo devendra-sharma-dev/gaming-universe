@@ -7,7 +7,6 @@ const mongoose = require("mongoose");
 const User = require("../models/User");
 const { getBoardResult } = require("../games/ticTacToe");
 const { awardUserXp } = require("../services/xp");
-const { recordCumulativeGameWin } = require("../services/leaderboard");
 const { calculateLevelFromXp } = require("../utils/level");
 const PRESENCE_MS = 20000;
 const rejectAction = message => Object.assign(new Error(message), { publicMessage: message });
@@ -44,19 +43,6 @@ function createSharedGames({ now = Date.now } = {}) {
         if (!winner || winner.isGuest || room.xpAwarded) return null;
         const user = await awardUserXp(winner.userId, 30, { session });
         room.xpAwarded = Boolean(user);
-        if (user && mongoose.connection.readyState === 1) {
-            const movesCount = Array.isArray(room.board)
-                ? room.board.filter((cell) => cell === winner.symbol).length
-                : 0;
-            await recordCumulativeGameWin({
-                userId: winner.userId,
-                gameId: "tic-tac-toe",
-                movesCount,
-                sessionRef: String(room._id),
-                achievedAt: new Date(),
-                session
-            });
-        }
         return user?.xp ?? null;
     };
     const removePlayer = async (room, key) => {

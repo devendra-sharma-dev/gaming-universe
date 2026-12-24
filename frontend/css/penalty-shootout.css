@@ -77,18 +77,54 @@ html, body.ps-page {
    ========================================================= */
 
 .ps-menu-card {
+    position: relative;
     width: min(920px, 100%);
     max-height: 100%;
-    background: var(--ps-surface);
-    border: 1px solid var(--ps-border);
-    border-radius: 20px;
-    padding: clamp(14px, 2.6vh, 28px) clamp(14px, 2.5vw, 30px);
+    background:
+        radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.14), transparent 55%),
+        linear-gradient(180deg, rgba(13, 27, 54, 0.94), rgba(6, 14, 30, 0.97));
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 22px;
+    padding: clamp(14px, 2.4vh, 26px) clamp(14px, 2.5vw, 30px);
     display: flex;
     flex-direction: column;
     gap: clamp(10px, 1.8vh, 18px);
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-    backdrop-filter: blur(14px);
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+    backdrop-filter: blur(16px);
     box-sizing: border-box;
+    overflow: hidden;
+}
+
+.ps-menu-card::before,
+.ps-result-card::before,
+.ps-panel-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 10%;
+    right: 10%;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.7), rgba(16, 185, 129, 0.85), transparent);
+    pointer-events: none;
+}
+
+.ps-screen.active .ps-menu-card,
+.ps-screen.active .ps-result-card,
+.ps-screen.active .ps-panel-card,
+.ps-screen.active .ps-wc-bracket-panel {
+    animation: psModalIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+    will-change: transform, opacity;
+}
+
+@keyframes psModalIn {
+    from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.975);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
 }
 
 .ps-menu-hero {
@@ -133,16 +169,51 @@ html, body.ps-page {
 }
 
 .ps-mode-btn {
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    position: relative;
+    border: 1px solid rgba(255, 255, 255, 0.16);
     border-radius: 16px;
-    padding: clamp(14px, 2.2vh, 22px) 16px;
+    padding: clamp(13px, 2vh, 20px) 16px;
     text-align: left;
     color: #fff;
     cursor: pointer;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+    gap: 5px;
+    overflow: hidden;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 26px rgba(0, 0, 0, 0.28);
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.ps-mode-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.ps-mode-icon {
+    font-size: 18px;
+    line-height: 1;
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+    transition: transform 0.2s ease;
+}
+
+.ps-mode-btn:hover .ps-mode-icon {
+    transform: scale(1.14) rotate(-6deg);
+}
+
+.ps-mode-cta {
+    margin-top: 4px;
+    font-size: 10px;
+    font-weight: 900;
+    letter-spacing: 0.12em;
+    color: rgba(255, 255, 255, 0.72);
+    transition: color 0.16s ease, transform 0.16s ease;
+}
+
+.ps-mode-btn:hover .ps-mode-cta {
+    color: #ffffff;
+    transform: translateX(3px);
 }
 
 .ps-mode-quick {
@@ -935,21 +1006,44 @@ html, body.ps-page {
     top: 46%;
     left: 50%;
     transform: translate(-50%, -50%);
-    background: rgba(4, 10, 22, 0.88);
+    background: linear-gradient(180deg, rgba(10, 22, 46, 0.94), rgba(4, 10, 22, 0.96));
     border: 2px solid var(--ps-accent);
-    border-radius: 14px;
-    padding: 10px 24px;
+    border-radius: 16px;
+    padding: 11px 28px;
     text-align: center;
     pointer-events: none;
-    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65);
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    animation: psBannerPop 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ps-call-banner.is-goal {
+    border-color: #34d399;
+    box-shadow: 0 18px 48px rgba(16, 185, 129, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
 .ps-call-banner.is-miss {
     border-color: var(--ps-danger);
+    box-shadow: 0 18px 48px rgba(239, 68, 68, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.15);
 }
 
 .ps-call-banner.is-save {
     border-color: var(--ps-gold);
+    box-shadow: 0 18px 48px rgba(245, 158, 11, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+@keyframes psBannerPop {
+    0% {
+        opacity: 0;
+        transform: translate(-50%, -44%) scale(0.84);
+    }
+    70% {
+        opacity: 1;
+        transform: translate(-50%, -51%) scale(1.03);
+    }
+    100% {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1);
+    }
 }
 
 .ps-call-banner strong {
@@ -1289,12 +1383,15 @@ html, body.ps-page {
 
 .ps-result-card,
 .ps-panel-card {
+    position: relative;
     width: min(980px, 100%);
     height: 100%;
     max-height: 100%;
-    background: linear-gradient(180deg, rgba(13, 27, 54, 0.96), rgba(7, 15, 32, 0.98));
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 20px;
+    background:
+        radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.1), transparent 52%),
+        linear-gradient(180deg, rgba(13, 27, 54, 0.96), rgba(6, 14, 30, 0.98));
+    border: 1px solid rgba(255, 255, 255, 0.17);
+    border-radius: 22px;
     padding: 16px 20px;
     box-sizing: border-box;
     display: flex;
@@ -1302,16 +1399,37 @@ html, body.ps-page {
     justify-content: space-between;
     gap: 12px;
     overflow: hidden;
-    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .ps-result-card {
-    width: min(680px, 100%);
+    width: min(690px, 100%);
     height: auto;
     align-items: center;
     text-align: center;
-    padding: 20px 24px;
-    gap: 14px;
+    padding: 18px 24px;
+    gap: 12px;
+}
+
+.ps-result-card.is-victory {
+    background:
+        radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.2), transparent 55%),
+        linear-gradient(180deg, rgba(13, 29, 56, 0.97), rgba(6, 14, 30, 0.99));
+    border-color: rgba(16, 185, 129, 0.42);
+}
+
+.ps-result-card.is-champion {
+    background:
+        radial-gradient(circle at 50% 0%, rgba(245, 158, 11, 0.26), transparent 58%),
+        linear-gradient(180deg, rgba(22, 30, 56, 0.97), rgba(8, 14, 28, 0.99));
+    border-color: rgba(245, 158, 11, 0.55);
+}
+
+.ps-result-card.is-defeat {
+    background:
+        radial-gradient(circle at 50% 0%, rgba(239, 68, 68, 0.14), transparent 52%),
+        linear-gradient(180deg, rgba(14, 24, 48, 0.97), rgba(6, 12, 26, 0.99));
+    border-color: rgba(255, 255, 255, 0.18);
 }
 
 .ps-res-header {
@@ -1381,10 +1499,11 @@ html, body.ps-page {
     gap: 8px;
     font-size: clamp(32px, 4.5vw, 44px);
     font-weight: 900;
-    padding: 6px 18px;
-    border-radius: 12px;
-    background: rgba(4, 10, 22, 0.72);
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    padding: 6px 20px;
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0.9), rgba(4, 10, 22, 0.92));
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 22px rgba(0, 0, 0, 0.45);
 }
 
 .ps-res-score-box small {
@@ -1428,13 +1547,19 @@ html, body.ps-page {
 }
 
 .ps-kick-chip {
-    padding: 2px 6px;
+    padding: 2px 7px;
     border-radius: 6px;
     font-size: 9.5px;
     font-weight: 800;
     background: rgba(239, 68, 68, 0.18);
     color: #fca5a5;
     border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+.ps-kick-chip.saved {
+    background: rgba(245, 158, 11, 0.18);
+    color: #fcd34d;
+    border-color: rgba(245, 158, 11, 0.42);
 }
 
 .ps-kick-chip.goal {
@@ -1506,11 +1631,12 @@ html, body.ps-page {
 }
 
 .ps-kpi {
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    border-radius: 10px;
-    padding: 8px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.065), rgba(255, 255, 255, 0.03));
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 12px;
+    padding: 8px 10px;
     text-align: center;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .ps-kpi strong {
@@ -1523,6 +1649,21 @@ html, body.ps-page {
     font-size: 10px;
     color: var(--ps-muted);
     font-weight: 700;
+}
+
+.ps-kpi-bar {
+    margin-top: 5px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+}
+
+.ps-kpi-bar i {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #38bdf8, #10b981);
 }
 
 .ps-stats-players-wrap {
@@ -1649,10 +1790,25 @@ html, body.ps-page {
 }
 
 .ps-rule-box {
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px;
-    padding: 12px;
+    position: relative;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.025));
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 14px;
+    padding: 12px 14px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.ps-rule-num {
+    display: inline-block;
+    font-size: 9px;
+    font-weight: 900;
+    letter-spacing: 0.12em;
+    color: var(--ps-cyan);
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    margin-bottom: 5px;
 }
 
 .ps-rule-box strong {
