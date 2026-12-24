@@ -1,6 +1,5 @@
 const crypto = require("crypto");
 const express = require("express");
-const mongoose = require("mongoose");
 
 const TicTacToeMatch = require("../models/TicTacToeMatch");
 const User = require("../models/User");
@@ -11,7 +10,6 @@ const {
     getBoardResult
 } = require("../games/ticTacToe");
 const { awardTicTacToeWinXp, awardUserXp, TIC_TAC_TOE_WIN_XP } = require("../services/xp");
-const { recordGamePerformance } = require("../services/leaderboard");
 const { calculateLevelFromXp } = require("../utils/level");
 const createHttpError = require("../utils/httpError");
 const { games } = require("../games/registry");
@@ -112,16 +110,6 @@ router.post(
             maxUpdate: soloScore > 0 ? { wordBombHighScore: soloScore } : null,
             select: "xp level username wordBombHighScore"
         });
-        if (soloScore > 0 && mongoose.connection.readyState === 1) {
-            await recordGamePerformance({
-                userId: request.user._id,
-                gameId: "word-bomb",
-                primaryScore: soloScore,
-                tieBreaker: validXp,
-                skipDedupe: true,
-                achievedAt: new Date()
-            }).catch(() => {});
-        }
         const totalXp = user ? user.xp : (request.user.xp + validXp);
         response.json({
             success: true,
@@ -150,16 +138,6 @@ router.post(
             { $max: { wordBombHighScore: score } },
             { new: true }
         ).select("wordBombHighScore");
-        if (score > 0 && mongoose.connection.readyState === 1) {
-            await recordGamePerformance({
-                userId: request.user._id,
-                gameId: "word-bomb",
-                primaryScore: score,
-                tieBreaker: 0,
-                skipDedupe: true,
-                achievedAt: new Date()
-            }).catch(() => {});
-        }
         response.json({
             success: true,
             data: { wordBombHighScore: user ? (user.wordBombHighScore || 0) : Math.max(request.user.wordBombHighScore || 0, score) }
@@ -183,19 +161,7 @@ router.post(
         }
 
         const validXp = Math.min(xpEarned, 2000);
-        const runs = Math.max(0, Math.min(parseInt(request.body?.runs, 10) || 0, 500));
-        const sixes = Math.max(0, Math.min(parseInt(request.body?.sixes, 10) || 0, 50));
         const user = await awardUserXp(request.user._id, validXp, { select: "xp level username" });
-        if (runs > 0 && mongoose.connection.readyState === 1) {
-            await recordGamePerformance({
-                userId: request.user._id,
-                gameId: "cricket",
-                primaryScore: runs,
-                tieBreaker: sixes,
-                skipDedupe: true,
-                achievedAt: new Date()
-            }).catch(() => {});
-        }
         const totalXp = user ? user.xp : (request.user.xp + validXp);
 
         response.json({

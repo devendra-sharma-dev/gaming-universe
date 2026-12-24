@@ -12,28 +12,18 @@ const {
     getPreviousWeeklyPeriodKey,
     getPeriodInfo
 } = require("../backend/utils/leaderboardPeriods");
-const {
-    getGameLeaderboardConfig,
-    listLeaderboardGames,
-    isBetterPerformance
-} = require("../backend/config/leaderboardGames");
 const User = require("../backend/models/User");
 const LeaderboardXpPeriod = require("../backend/models/LeaderboardXpPeriod");
-const GameLeaderboardEntry = require("../backend/models/GameLeaderboardEntry");
-const LeaderboardSubmission = require("../backend/models/LeaderboardSubmission");
 const {
     recordPeriodXp,
-    recordGamePerformance,
-    recordCumulativeGameWin,
     assignCompetitionRanks,
-    getGlobalLeaderboard,
-    getGameLeaderboard
+    getGlobalLeaderboard
 } = require("../backend/services/leaderboard");
 const leaderboardRoutes = require("../backend/routes/leaderboard");
 const { tokenHash } = require("../backend/services/browserSession");
 
 async function run() {
-    console.log("Running Complete Leaderboard System unit, integration, and Playwright E2E tests...");
+    console.log("Running Global XP Leaderboard unit, integration, and Playwright E2E tests...");
 
     // 1. Timezone & Period Boundary Tests (Asia/Kolkata = UTC+5:30)
     // 2026-12-15 23:59:59 IST == 2026-12-15 18:29:59 UTC
@@ -54,26 +44,15 @@ async function run() {
     assert.equal(getWeeklyPeriodKey(mondayStartIst), "2026-12-21");
     assert.equal(getPreviousWeeklyPeriodKey(mondayStartIst), "2026-12-14");
     assert.equal(getPeriodInfo("daily", beforeIstMidnight).timezone, "Asia/Kolkata");
-    console.log("  ✓ Asia/Kolkata (IST) daily & Monday weekly reset boundaries verified.");
-
-    // 2. Game Leaderboard Configuration & Tie-Breaker Rules
-    const gamesList = listLeaderboardGames();
-    assert.equal(gamesList.length, 9);
-    assert.ok(isBetterPerformance({ primaryScore: 1.5, tieBreaker: 200 }, { primaryScore: 3.0, tieBreaker: 500 }, getGameLeaderboardConfig("estimate-it")));
-    assert.ok(!isBetterPerformance({ primaryScore: 4.0, tieBreaker: 900 }, { primaryScore: 3.0, tieBreaker: 500 }, getGameLeaderboardConfig("estimate-it")));
-    assert.ok(isBetterPerformance({ primaryScore: 12, tieBreaker: 25 }, { primaryScore: 12, tieBreaker: 40 }, getGameLeaderboardConfig("puzzle-quest")));
-    assert.ok(isBetterPerformance({ primaryScore: 5, tieBreaker: 100 }, { primaryScore: 5, tieBreaker: 80 }, getGameLeaderboardConfig("penalty-shootout")));
     assert.deepEqual(
         assignCompetitionRanks([{ x: 500 }, { x: 300 }, { x: 300 }, { x: 100 }], (i) => String(i.x)).map((i) => i.rank),
         [1, 2, 2, 4]
     );
-    console.log("  ✓ Configurable game metrics, ASC/DESC sorting, and competition tie-ranking verified.");
+    console.log("  ✓ Asia/Kolkata (IST) daily & Monday weekly reset boundaries and competition tie-ranking verified.");
 
-    // 3. In-memory Mongo-compatible stores to test full service + Express routes + Playwright E2E
+    // 2. In-memory Mongo-compatible stores to test full service + Express routes + Playwright E2E
     const usersStore = [];
     const periodXpStore = [];
-    const gameEntriesStore = [];
-    const submissionStore = [];
 
     // Seed 105 users so we can test Top 100 + outside-Top-100 rank!
     for (let i = 1; i <= 105; i++) {
@@ -95,6 +74,7 @@ async function run() {
     periodXpStore.push({ userId: "u003", periodType: "daily", periodKey: todayKey, xp: 500, updatedAt: new Date("2026-12-15T06:00:00Z") });
     periodXpStore.push({ userId: "u004", periodType: "daily", periodKey: todayKey, xp: 300, updatedAt: new Date("2026-12-15T07:00:00Z") });
     periodXpStore.push({ userId: "u002", periodType: "weekly", periodKey: weekKey, xp: 1200, updatedAt: new Date("2026-12-15T05:00:00Z") });
+    periodXpStore.push({ userId: "u004", periodType: "weekly", periodKey: weekKey, xp: 850, updatedAt: new Date("2026-12-15T07:00:00Z") });
 
     // Stub Mongoose models cleanly
     const origUserFind = User.find;
@@ -104,13 +84,6 @@ async function run() {
     const origXpFindOne = LeaderboardXpPeriod.findOne;
     const origXpCount = LeaderboardXpPeriod.countDocuments;
     const origXpUpdate = LeaderboardXpPeriod.updateOne;
-    const origGameFind = GameLeaderboardEntry.find;
-    const origGameFindOne = GameLeaderboardEntry.findOne;
-    const origGameCount = GameLeaderboardEntry.countDocuments;
-    const origGameUpdate = GameLeaderboardEntry.updateOne;
-    const origGameExists = GameLeaderboardEntry.exists;
-    const origGameCreate = GameLeaderboardEntry.create;
-    const origSubCreate = LeaderboardSubmission.create;
 
     const matchFilter = (doc, filter) => {
         for (const [k, v] of Object.entries(filter || {})) {
@@ -192,53 +165,6 @@ async function run() {
         return { matchedCount: doc ? 1 : 0 };
     };
 
-    GameLeaderboardEntry.find = (filter) => makeQuery(Promise.resolve(gameEntriesStore.filter((d) => matchFilter(d, filter))));
-    GameLeaderboardEntry.findOne = (filter) => makeOneQuery(Promise.resolve(gameEntriesStore.filter((d) => matchFilter(d, filter))));
-    GameLeaderboardEntry.countDocuments = async (filter) => gameEntriesStore.filter((d) => matchFilter(d, filter)).length;
-    GameLeaderboardEntry.exists = (filter) => ({
-        session: () => Promise.resolve(gameEntriesStore.some((d) => matchFilter(d, filter)))
-    });
-    GameLeaderboardEntry.updateOne = async (filter, update, opts = {}) => {
-        let doc = gameEntriesStore.find((d) => matchFilter(d, filter));
-        if (!doc && opts.upsert) {
-            doc = { ...filter, primaryScore: 0, tieBreaker: Infinity };
-            gameEntriesStore.push(doc);
-        }
-        if (!doc) return { matchedCount: 0 };
-        if (update.$set) Object.assign(doc, update.$set);
-        if (update.$inc) {
-            for (const [k, v] of Object.entries(update.$inc)) {
-                doc[k] = (Number(doc[k]) || 0) + v;
-            }
-        }
-        if (update.$min) {
-            for (const [k, v] of Object.entries(update.$min)) {
-                doc[k] = Math.min(Number.isFinite(Number(doc[k])) ? Number(doc[k]) : Infinity, v);
-            }
-        }
-        return { matchedCount: 1 };
-    };
-    GameLeaderboardEntry.create = async (docs) => {
-        const items = Array.isArray(docs) ? docs : [docs];
-        for (const item of items) {
-            const dup = gameEntriesStore.some(
-                (d) => d.gameId === item.gameId && d.periodType === item.periodType && d.periodKey === item.periodKey && String(d.userId) === String(item.userId)
-            );
-            if (dup) throw Object.assign(new Error("Dup"), { code: 11000 });
-            gameEntriesStore.push({ ...item });
-        }
-    };
-    LeaderboardSubmission.create = async (docs) => {
-        const items = Array.isArray(docs) ? docs : [docs];
-        for (const item of items) {
-            const dup = submissionStore.some(
-                (s) => s.gameId === item.gameId && String(s.userId) === String(item.userId) && s.sessionRef === item.sessionRef
-            );
-            if (dup) throw Object.assign(new Error("Dup"), { code: 11000 });
-            submissionStore.push({ ...item });
-        }
-    };
-
     let apiSrv;
     let frontSrv;
     let browser;
@@ -249,7 +175,7 @@ async function run() {
         const u004Daily = periodXpStore.find((d) => d.userId === "u004" && d.periodType === "daily");
         assert.equal(u004Daily.xp, 400);
 
-        // Test Global Leaderboards (All Time top 100 + outside top 100, Daily ties & champion, unranked currentUser)
+        // Test Global Leaderboards (All Time top 100 + outside top 100, Daily ties & champion, Weekly, unranked currentUser)
         const allTimeGlobal = await getGlobalLeaderboard({ period: "all-time", currentUserId: meUserId });
         assert.equal(allTimeGlobal.leaderboard.length, 100);
         assert.equal(allTimeGlobal.leaderboard[0].rank, 1);
@@ -266,58 +192,15 @@ async function run() {
         assert.equal(dailyGlobal.leaderboard[2].rank, 3); // Competition rank #3!
         assert.equal(dailyGlobal.currentUser.isRanked, false);
         assert.equal(dailyGlobal.currentUser.xp, 0);
+
+        const weeklyGlobal = await getGlobalLeaderboard({ period: "weekly", currentUserId: "u002" });
+        assert.equal(weeklyGlobal.leaderboard[0].id, "u002");
+        assert.equal(weeklyGlobal.leaderboard[0].xp, 1200);
+        assert.equal(weeklyGlobal.currentUser.inTop100, true);
+        assert.equal(weeklyGlobal.currentUser.rank, 1);
         console.log("  ✓ Global Daily, Weekly, and All-Time top-100 + outside-100 + tie-ranking verified.");
 
-        // Test By-Game recording, best-performance preservation, duplicate prevention, and sorting
-        // Estimate It (lower error is better!)
-        await recordGamePerformance({ userId: "u001", gameId: "estimate-it", primaryScore: 5.5, tieBreaker: 1000, sessionRef: "ei-1" });
-        await recordGamePerformance({ userId: "u001", gameId: "estimate-it", primaryScore: 9.2, tieBreaker: 2000, sessionRef: "ei-2" }); // Worse -> must NOT overwrite 5.5
-        await recordGamePerformance({ userId: "u002", gameId: "estimate-it", primaryScore: 1.25, tieBreaker: 4000, sessionRef: "ei-3" });
-        const dupRes = await recordGamePerformance({ userId: "u002", gameId: "estimate-it", primaryScore: 0.1, tieBreaker: 5000, sessionRef: "ei-3" });
-        assert.equal(dupRes.duplicate, true, "Duplicate sessionRef must be rejected");
-
-        const eiBoard = await getGameLeaderboard({ gameId: "estimate-it", period: "all-time", currentUserId: meUserId });
-        assert.equal(eiBoard.leaderboard[0].id, "u002");
-        assert.equal(eiBoard.leaderboard[0].primaryScore, 1.25);
-        assert.equal(eiBoard.leaderboard[1].id, "u001");
-        assert.equal(eiBoard.leaderboard[1].primaryScore, 5.5); // Preserved better score!
-        assert.equal(eiBoard.currentUser.isRanked, false);
-
-        // Penalty Shootout (score DESC, accuracy DESC)
-        await recordGamePerformance({ userId: "u001", gameId: "penalty-shootout", primaryScore: 5, tieBreaker: 83.3, sessionRef: "ps-1" });
-        await recordGamePerformance({ userId: "u002", gameId: "penalty-shootout", primaryScore: 5, tieBreaker: 100.0, sessionRef: "ps-2" });
-        const psBoard = await getGameLeaderboard({ gameId: "penalty-shootout", period: "daily" });
-        assert.equal(psBoard.leaderboard[0].id, "u002");
-        assert.equal(psBoard.leaderboard[1].id, "u001");
-
-        // Mystery Country, Timeline, Puzzle Quest
-        await recordGamePerformance({ userId: "u001", gameId: "mystery-country", primaryScore: 500, tieBreaker: 1, sessionRef: "mc-1" });
-        await recordGamePerformance({ userId: "u001", gameId: "timeline", primaryScore: 180, tieBreaker: 18, sessionRef: "tl-1" });
-        await recordGamePerformance({ userId: "u001", gameId: "puzzle-quest", primaryScore: 15, tieBreaker: 42, sessionRef: "pq-1", skipDedupe: true });
-        await recordGamePerformance({ userId: "u002", gameId: "puzzle-quest", primaryScore: 15, tieBreaker: 28, sessionRef: "pq-2", skipDedupe: true });
-        const pqBoard = await getGameLeaderboard({ gameId: "puzzle-quest", period: "weekly" });
-        assert.equal(pqBoard.leaderboard[0].id, "u002"); // Same stage 15, faster time 28s!
-
-        // Tic Tac Toe (cumulative wins + fewest moves), Word Bomb, Mini Olympics, Cricket
-        await recordCumulativeGameWin({ userId: "u001", gameId: "tic-tac-toe", movesCount: 4, sessionRef: "ttt-1" });
-        await recordCumulativeGameWin({ userId: "u001", gameId: "tic-tac-toe", movesCount: 3, sessionRef: "ttt-2" });
-        await recordCumulativeGameWin({ userId: "u001", gameId: "tic-tac-toe", movesCount: 3, sessionRef: "ttt-2" }); // dup
-        await recordCumulativeGameWin({ userId: "u002", gameId: "tic-tac-toe", movesCount: 3, sessionRef: "ttt-3" });
-        const tttBoard = await getGameLeaderboard({ gameId: "tic-tac-toe", period: "all-time" });
-        assert.equal(tttBoard.leaderboard[0].id, "u001");
-        assert.equal(tttBoard.leaderboard[0].primaryScore, 2);
-        assert.equal(tttBoard.leaderboard[0].tieBreaker, 3);
-
-        await recordGamePerformance({ userId: "u001", gameId: "word-bomb", primaryScore: 34, tieBreaker: 60, skipDedupe: true });
-        await recordGamePerformance({ userId: "u001", gameId: "mini-olympics", primaryScore: 430, tieBreaker: 3, sessionRef: "mo-1" });
-        await recordGamePerformance({ userId: "u001", gameId: "cricket", primaryScore: 98, tieBreaker: 7, skipDedupe: true });
-        for (const gid of ["tic-tac-toe", "word-bomb", "timeline", "mystery-country", "estimate-it", "mini-olympics", "puzzle-quest", "cricket", "penalty-shootout"]) {
-            const b = await getGameLeaderboard({ gameId: gid, period: "all-time" });
-            assert.ok(b && b.leaderboard.length >= 1, `Game leaderboard for ${gid} must return entries`);
-        }
-        console.log("  ✓ All 9 game leaderboards, best-score persistence, cumulative wins, and duplicate prevention verified.");
-
-        // 4. Express API & Playwright E2E on leaderboard.html
+        // 3. Express API & Playwright E2E on leaderboard.html
         const testApp = express();
         testApp.use((req, res, next) => {
             res.setHeader("Access-Control-Allow-Origin", req.headers.origin || "*");
@@ -353,8 +236,10 @@ async function run() {
         // API validation checks
         const badPeriodRes = await fetch(`${apiUrl}/api/v1/leaderboard/global?period=yearly`);
         assert.equal(badPeriodRes.status, 400);
-        const badGameRes = await fetch(`${apiUrl}/api/v1/leaderboard/game/unknown-game`);
-        assert.equal(badGameRes.status, 404);
+        const removedGamesRes = await fetch(`${apiUrl}/api/v1/leaderboard/games`);
+        assert.equal(removedGamesRes.status, 404);
+        const removedByGameRes = await fetch(`${apiUrl}/api/v1/leaderboard/game/estimate-it`);
+        assert.equal(removedByGameRes.status, 404);
 
         try {
             browser = await chromium.launch({ headless: true, channel: "msedge" });
@@ -380,8 +265,9 @@ async function run() {
         assert.equal(await page.locator("#leaderboard-modal").count(), 0, "Legacy popup modal must not exist");
         assert.equal(await page.locator(".lb-podium").count(), 0, "Podium visuals must NOT be rendered");
         assert.equal(await page.locator("#lb-page-subtitle").count(), 0, "Subtitle description under LEADERBOARD must be removed");
-        assert.equal(await page.locator(".lb-filter-label").count(), 0, "Text labels PERIOD/SCOPE must be removed");
-        assert.equal(await page.locator(".lb-table-wrapper .lb-table-toolbar").count(), 1, "Filters must be integrated inside table wrapper");
+        assert.equal(await page.locator("[data-lb-scope]").count(), 0, "By-Game scope toggle must be removed");
+        assert.equal(await page.locator("#lb-game-picker").count(), 0, "By-Game game selector must be removed");
+        assert.equal(await page.locator(".lb-table-wrapper .lb-table-toolbar").count(), 1, "Period filter must be integrated inside table wrapper");
         assert.equal((await page.locator("#lb-table-title").textContent()).trim(), "All-Time Global Rankings");
 
         // Verify All-Time Global Top 100 in normal table with Gold/Silver/Bronze medal rows + outside-Top-100 user banner (#103)
@@ -397,7 +283,6 @@ async function run() {
 
         const bannerRank = (await page.locator(".lb-user-banner-rank strong").textContent()).trim();
         assert.equal(bannerRank, "#103");
-        assert.ok(await page.locator("#lb-game-picker").isHidden(), "Game dropdown must be hidden on Global scope");
 
         // Switch to Daily Global
         await page.locator('[data-lb-period="daily"]').click();
@@ -405,28 +290,29 @@ async function run() {
         assert.equal((await page.locator("#lb-table-title").textContent()).trim(), "Daily Global Rankings");
         assert.equal((await page.locator(".lb-user-banner-rank strong").textContent()).trim(), "—");
 
-        // Switch to By Game -> verify all 9 games exist in dropdown -> select Estimate It
-        await page.locator('[data-lb-scope="game"]').click();
-        await page.locator("#lb-game-picker").waitFor({ state: "visible" });
-        await page.waitForFunction(() => document.querySelectorAll("#lb-game-select option").length === 9);
-        assert.equal(await page.locator("#lb-game-select option").count(), 9, "By Game dropdown must list all 9 games");
-        const optionLabels = await page.locator("#lb-game-select option").allTextContents();
-        assert.ok(optionLabels.every((label) => !label.includes("(") && !label.includes(")")), "Game picklist must show only game names without brackets");
-        await page.locator("#lb-game-select").selectOption("estimate-it");
-        await page.waitForFunction(() => document.querySelector("#lb-table-title")?.textContent?.trim() === "Daily Estimate It Rankings");
+        // Switch to Weekly Global
+        await page.locator('[data-lb-period="weekly"]').click();
+        await page.waitForFunction(() =>
+            document.querySelector("#lb-table-title")?.textContent?.trim() === "Weekly Global Rankings" &&
+            document.querySelector(".lb-table tbody tr.lb-row-gold .lb-col-xp strong")?.textContent?.includes("1,200 XP")
+        );
+        assert.ok((await page.locator(".lb-table tbody tr.lb-row-gold .lb-col-xp strong").textContent()).includes("1,200 XP"));
 
-        // Switch back to All Time for Estimate It -> @Player002 (1.25% err) is #1
+        // Switch back to All Time
         await page.locator('[data-lb-period="all-time"]').click();
-        await page.waitForFunction(() => document.querySelector(".lb-table tbody tr.lb-row-gold .lb-col-xp strong")?.textContent?.includes("1.25% err"));
-        assert.equal((await page.locator("#lb-table-title").textContent()).trim(), "All-Time Estimate It Rankings");
+        await page.waitForFunction(() =>
+            document.querySelector("#lb-table-title")?.textContent?.trim() === "All-Time Global Rankings" &&
+            document.querySelectorAll(".lb-table tbody tr").length === 100
+        );
+        assert.equal(await page.locator(".lb-table tbody tr").count(), 100);
 
         // Mobile viewport check (zero horizontal overflow)
         await page.setViewportSize({ width: 375, height: 667 });
         const fitsMobile = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
         assert.ok(fitsMobile, "Leaderboard page must have zero horizontal overflow on mobile 375x667");
 
-        console.log("  ✓ Playwright E2E verified navigation to leaderboard.html, period/scope filters, By-Game selector, Top-100 + #103 banner, and mobile layout.");
-        console.log("\nAll Complete Leaderboard System tests PASSED! ✓");
+        console.log("  ✓ Playwright E2E verified navigation to leaderboard.html, Daily/Weekly/All-Time toggles, Top-100 + #103 banner, and mobile layout.");
+        console.log("\nAll Global XP Leaderboard tests PASSED! ✓");
     } finally {
         User.find = origUserFind;
         User.findById = origUserFindById;
@@ -435,13 +321,6 @@ async function run() {
         LeaderboardXpPeriod.findOne = origXpFindOne;
         LeaderboardXpPeriod.countDocuments = origXpCount;
         LeaderboardXpPeriod.updateOne = origXpUpdate;
-        GameLeaderboardEntry.find = origGameFind;
-        GameLeaderboardEntry.findOne = origGameFindOne;
-        GameLeaderboardEntry.countDocuments = origGameCount;
-        GameLeaderboardEntry.updateOne = origGameUpdate;
-        GameLeaderboardEntry.exists = origGameExists;
-        GameLeaderboardEntry.create = origGameCreate;
-        LeaderboardSubmission.create = origSubCreate;
         if (browser) await browser.close();
         if (apiSrv) apiSrv.close();
         if (frontSrv) frontSrv.close();

@@ -126,7 +126,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return s;
     }
 
-    function applyMatchLocally(match, activeWorldCup) {
+    function applyMatchLocally(match, activeWorldCup, persist = true) {
         const s = computeRates(profileState.stats);
         const won = match.winner === "player";
         s.matchesPlayed += 1;
@@ -178,7 +178,9 @@ document.addEventListener("DOMContentLoaded", () => {
         if (activeWorldCup !== undefined) {
             profileState.activeWorldCup = activeWorldCup;
         }
-        saveLocalProfile(profileState);
+        if (persist) {
+            saveLocalProfile(profileState);
+        }
     }
 
     async function syncActiveStateToServer() {
@@ -651,6 +653,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let runupProgress = 0;
     let flightProgress = 0;
     let postTimer = 0;
+    let postDuration = 1.05;
     let slowMoTimer = 0;
     let netRipple = { active: false, x: 0, y: 0.5, strength: 0, t: 0 };
 
@@ -663,6 +666,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     let canvasW = 800;
     let canvasH = 450;
+    let backdropCanvas = null;
+    let backdropCacheKey = "";
+    let cachedMistGrad = null;
 
     function resizeCanvas() {
         if (!arenaWrap) return;
@@ -674,6 +680,8 @@ document.addEventListener("DOMContentLoaded", () => {
         canvas.width = Math.floor(canvasW * dpr);
         canvas.height = Math.floor(canvasH * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        backdropCacheKey = "";
+        cachedMistGrad = null;
     }
 
     if (typeof ResizeObserver === "function") {
@@ -1080,13 +1088,21 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function onBallReachedGoal() {
         phase = "post";
-        postTimer = 1.25;
+        const probeMatch = {
+            ...match,
+            playerKicks: match.playerKicks.slice(),
+            aiKicks: match.aiKicks.slice()
+        };
+        Engine.recordKickInMatch(probeMatch, pendingResolution);
+        postDuration = probeMatch.status === "completed" ? 0.68 : 1.05;
+        postTimer = postDuration;
         const r = pendingResolution;
 
-        callBannerEl.classList.remove("is-miss", "is-save");
+        callBannerEl.classList.remove("is-goal", "is-miss", "is-save");
         if (r.outcome === "goal") {
             sfxGoal();
             netRipple = { active: true, x: r.actualX, y: r.actualY, strength: r.power, t: 0 };
+            callBannerEl.classList.add("is-goal");
             callMainEl.textContent = "GOAL!";
             callSubEl.textContent = `${r.shooterName.toUpperCase()} • ${r.shotZone.label.toUpperCase()}`;
         } else if (r.outcome === "saved") {
@@ -1104,114 +1120,263 @@ document.addEventListener("DOMContentLoaded", () => {
             callBannerEl.classList.add("is-miss");
             callSubEl.textContent = r.powerTier === "overpowered" ? "OVERPOWERED STRIKE" : "OFF TARGET";
         }
+        // Re-trigger CSS pop animation on each kick outcome
         callBannerEl.hidden = false;
+        callBannerEl.style.animation = "none";
+        void callBannerEl.offsetWidth;
+        callBannerEl.style.animation = "";
+    }
+
+    // Pre-computed dense stadium audience layout (deterministic positions & muted realistic tones)
+    const AUDIENCE_PALETTE = [
+        "#293548", "#3b485e", "#1e3a5f", "#3a3d4a", "#1f2937",
+        "#526075", "#144955", "#4c2635", "#354b44", "#444861", "#2b364a"
+    ];
+    const CROWD_HAIR = ["#0f172a", "#1e293b", "#27272a", "#3f2e21", "#1c1917"];
+    const AUDIENCE_ROWS = 6;
+    const AUDIENCE_COLS = 74;
+    const crowdRng = Engine.createRng("ps-stadium-crowd-v3");
+    const CROWD_FANS = Array.from({ length: AUDIENCE_ROWS * AUDIENCE_COLS }, (_, i) => {
+        const row = Math.floor(i / AUDIENCE_COLS);
+        const col = i % AUDIENCE_COLS;
+        const rowShift = (row * 0.37) % 1;
+        const jitterX = (crowdRng() - 0.5) * 0.0055;
+        const jitterY = (crowdRng() - 0.5) * 0.016;
+        return {
+            row,
+            xNorm: ((col + 0.3 + rowShift) / AUDIENCE_COLS) + jitterX,
+            yJitter: jitterY,
+            phase: crowdRng() * Math.PI * 2,
+            speed: 1.8 + crowdRng() * 1.9,
+            cheerMask: crowdRng() < 0.74,
+            scarfHolder: crowdRng() < 0.075,
+            teamTint: crowdRng() < 0.16,
+            cap: crowdRng() < 0.11,
+            widthScale: 0.88 + crowdRng() * 0.24,
+            baseColor: AUDIENCE_PALETTE[Math.floor(crowdRng() * AUDIENCE_PALETTE.length)],
+            hairColor: CROWD_HAIR[Math.floor(crowdRng() * CROWD_HAIR.length)]
+        };
+    });
+
+    function ensureBackdropCache(g, boardH) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const key = `${canvasW}x${canvasH}x${dpr}`;
+        if (backdropCanvas && backdropCacheKey === key) return;
+
+        backdropCanvas = backdropCanvas || document.createElement("canvas");
+        backdropCanvas.width = Math.floor(canvasW * dpr);
+        backdropCanvas.height = Math.floor(canvasH * dpr);
+        const bctx = backdropCanvas.getContext("2d");
+        bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // 1. Night Sky & Stadium Stands Backdrop
+        const skyGrad = bctx.createLinearGradient(0, 0, 0, g.bottom);
+        skyGrad.addColorStop(0, "#030917");
+        skyGrad.addColorStop(1, "#0b1e3d");
+        bctx.fillStyle = skyGrad;
+        bctx.fillRect(0, 0, canvasW, g.bottom + 10);
+
+        const drawFloodlight = (x) => {
+            const rad = bctx.createRadialGradient(x, 12, 2, x, 12, canvasW * 0.28);
+            rad.addColorStop(0, "rgba(255,255,235,0.45)");
+            rad.addColorStop(0.35, "rgba(186,230,253,0.10)");
+            rad.addColorStop(1, "rgba(0,0,0,0)");
+            bctx.fillStyle = rad;
+            bctx.fillRect(0, 0, canvasW, g.bottom + 60);
+        };
+        drawFloodlight(canvasW * 0.16);
+        drawFloodlight(canvasW * 0.84);
+
+        const standTop = Math.max(8, g.top - canvasH * 0.14);
+        const standBottom = g.bottom - boardH;
+        const standH = Math.max(36, standBottom - standTop);
+        const standGrad = bctx.createLinearGradient(0, standTop, 0, standBottom);
+        standGrad.addColorStop(0, "#050d1d");
+        standGrad.addColorStop(1, "#0b1a33");
+        bctx.fillStyle = standGrad;
+        bctx.fillRect(0, standTop, canvasW, standH);
+
+        bctx.fillStyle = "rgba(148, 163, 184, 0.12)";
+        bctx.fillRect(0, standTop, canvasW, 2);
+
+        const rowH = standH / AUDIENCE_ROWS;
+        for (let r = 0; r < AUDIENCE_ROWS; r++) {
+            const ry = standTop + r * rowH;
+            bctx.fillStyle = r % 2 === 0 ? "rgba(15, 23, 42, 0.45)" : "rgba(30, 41, 59, 0.28)";
+            bctx.fillRect(0, ry, canvasW, rowH);
+            bctx.fillStyle = "rgba(255, 255, 255, 0.035)";
+            bctx.fillRect(0, ry, canvasW, 1);
+        }
+
+        // Stadium perimeter ad-boards
+        bctx.fillStyle = "#071326";
+        bctx.fillRect(0, g.bottom - boardH, canvasW, boardH);
+        bctx.fillStyle = "rgba(16, 185, 129, 0.22)";
+        bctx.fillRect(0, g.bottom - boardH, canvasW, 2);
+        bctx.fillStyle = "rgba(255,255,255,0.28)";
+        bctx.font = "800 8px sans-serif";
+        bctx.textAlign = "center";
+        for (let bx = canvasW * 0.14; bx < canvasW; bx += canvasW * 0.36) {
+            bctx.fillText("PENALTY PULSE", bx, g.bottom - boardH * 0.32);
+        }
+
+        // 2. Emerald Pitch with Perspective Stripes & Markings
+        const pitchGrad = bctx.createLinearGradient(0, g.bottom, 0, canvasH);
+        pitchGrad.addColorStop(0, "#14532d");
+        pitchGrad.addColorStop(0.5, "#166534");
+        pitchGrad.addColorStop(1, "#15803d");
+        bctx.fillStyle = pitchGrad;
+        bctx.fillRect(0, g.bottom, canvasW, canvasH - g.bottom);
+
+        bctx.fillStyle = "rgba(255,255,255,0.038)";
+        const bandH = (canvasH - g.bottom) / 6;
+        for (let b = 0; b < 6; b += 2) {
+            bctx.fillRect(0, g.bottom + b * bandH, canvasW, bandH);
+        }
+
+        const pitchH = canvasH - g.bottom;
+        const sixYardTopW = g.width * 1.24;
+        const sixYardBotW = g.width * 1.48;
+        const sixYardY = g.bottom + pitchH * 0.32;
+        const penBoxTopW = g.width * 1.88;
+        const penBoxBotW = Math.min(canvasW * 1.15, g.width * 2.55);
+        const penBoxY = Math.min(canvasH - 10, g.bottom + pitchH * 0.86);
+
+        bctx.strokeStyle = "rgba(255,255,255,0.72)";
+        bctx.lineWidth = 2;
+        bctx.beginPath();
+        bctx.moveTo(0, g.bottom);
+        bctx.lineTo(canvasW, g.bottom);
+        bctx.moveTo(g.centerX - sixYardTopW / 2, g.bottom);
+        bctx.lineTo(g.centerX - sixYardBotW / 2, sixYardY);
+        bctx.lineTo(g.centerX + sixYardBotW / 2, sixYardY);
+        bctx.lineTo(g.centerX + sixYardTopW / 2, g.bottom);
+        bctx.moveTo(g.centerX - penBoxTopW / 2, g.bottom);
+        bctx.lineTo(g.centerX - penBoxBotW / 2, penBoxY);
+        bctx.lineTo(g.centerX + penBoxBotW / 2, penBoxY);
+        bctx.lineTo(g.centerX + penBoxTopW / 2, g.bottom);
+        bctx.stroke();
+
+        if (penBoxY < canvasH - 4) {
+            bctx.beginPath();
+            bctx.ellipse(g.centerX, penBoxY, g.width * 0.36, Math.max(8, pitchH * 0.11), 0, 0, Math.PI);
+            bctx.stroke();
+        }
+
+        bctx.fillStyle = "rgba(0,0,0,0.16)";
+        bctx.beginPath();
+        bctx.ellipse(g.centerX, g.spotY, 12, 5, 0, 0, Math.PI * 2);
+        bctx.fill();
+        bctx.fillStyle = "#ffffff";
+        bctx.beginPath();
+        bctx.ellipse(g.centerX, g.spotY, 5.5, 2.6, 0, 0, Math.PI * 2);
+        bctx.fill();
+
+        backdropCacheKey = key;
+    }
+
+    function drawAudience(g, boardH) {
+        const standTop = Math.max(8, g.top - canvasH * 0.14);
+        const standBottom = g.bottom - boardH;
+        const standH = Math.max(36, standBottom - standTop);
+
+        const isGoalCheer = phase === "post" && pendingResolution?.outcome === "goal";
+        const isSaveCheer = phase === "post" && pendingResolution?.outcome === "saved";
+        const isMildCheer = isGoalCheer || isSaveCheer;
+        const postFrac = phase === "post" ? Math.min(1, (postDuration - postTimer) / Math.max(0.1, postDuration)) : 0;
+        const cheerIntensity = isMildCheer ? Math.sin(postFrac * Math.PI) : 0;
+
+        const teamColor = activeTakerTeam?.colors?.primary || "#38bdf8";
+        const keeperColor = activeKeeperTeam?.colors?.primary || "#f59e0b";
+        const cheerColor = isSaveCheer ? keeperColor : teamColor;
+
+        // Dense packed crowd rendered back-to-front without per-fan save/restore overhead
+        for (let i = 0; i < CROWD_FANS.length; i++) {
+            const f = CROWD_FANS[i];
+            const rowProgress = (f.row + 0.72) / AUDIENCE_ROWS + f.yJitter;
+            const fx = f.xNorm * canvasW;
+            const baseY = standTop + rowProgress * standH;
+            const scale = 0.58 + (f.row / (AUDIENCE_ROWS - 1)) * 0.42;
+
+            const sway = Math.sin(animTime * f.speed + f.phase) * 0.55;
+            const bounce = cheerIntensity > 0 && f.cheerMask
+                ? Math.abs(Math.sin(animTime * (7.2 + (f.phase % 2)) + f.phase)) * (isGoalCheer ? 2.8 : 1.9) * cheerIntensity
+                : Math.sin(animTime * 2.1 + f.phase) * 0.35;
+            const fy = baseY - bounce;
+
+            const depthAlpha = 0.42 + (f.row / (AUDIENCE_ROWS - 1)) * 0.24;
+            ctx.globalAlpha = f.teamTint ? depthAlpha + 0.08 : depthAlpha;
+
+            // Torso / Shoulders
+            const tw = 6.8 * scale * f.widthScale;
+            const th = 5.6 * scale;
+            const shirt = f.teamTint ? cheerColor : f.baseColor;
+            ctx.fillStyle = shirt;
+            ctx.fillRect(fx - tw / 2 + sway * 0.25, fy - th * 0.28, tw, th);
+
+            // Mild raised cheering arms & occasional team scarves on goals/saves
+            if (cheerIntensity > 0.16 && f.cheerMask) {
+                const armLift = (2.6 + Math.sin(animTime * 9 + f.phase) * 0.9) * scale * cheerIntensity;
+                ctx.strokeStyle = shirt;
+                ctx.lineWidth = Math.max(1.1, 1.45 * scale);
+                ctx.lineCap = "round";
+                ctx.beginPath();
+                ctx.moveTo(fx - tw * 0.42, fy);
+                ctx.lineTo(fx - tw * 0.76, fy - armLift);
+                ctx.moveTo(fx + tw * 0.42, fy);
+                ctx.lineTo(fx + tw * 0.76, fy - armLift);
+                ctx.stroke();
+
+                if (f.scarfHolder) {
+                    ctx.globalAlpha = 0.38;
+                    ctx.strokeStyle = cheerColor;
+                    ctx.lineWidth = 1.8 * scale;
+                    ctx.beginPath();
+                    ctx.moveTo(fx - tw * 0.75, fy - armLift);
+                    ctx.lineTo(fx + tw * 0.75, fy - armLift + Math.sin(animTime * 8 + f.phase) * 1.2);
+                    ctx.stroke();
+                    ctx.globalAlpha = depthAlpha + 0.08;
+                }
+            }
+
+            // Head & hair/cap silhouette
+            const headR = 1.95 * scale;
+            const hx = fx + sway * 0.35;
+            const hy = fy - th * 0.54;
+            ctx.fillStyle = "#cbd5e1";
+            ctx.beginPath();
+            ctx.arc(hx, hy, headR, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = f.cap ? cheerColor : f.hairColor;
+            ctx.beginPath();
+            ctx.arc(hx, hy - headR * 0.22, headR * 1.02, Math.PI, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        // Cached atmospheric depth vignette over crowd
+        if (!cachedMistGrad) {
+            cachedMistGrad = ctx.createLinearGradient(0, standTop, 0, standBottom);
+            cachedMistGrad.addColorStop(0, "rgba(4, 10, 22, 0.44)");
+            cachedMistGrad.addColorStop(0.55, "rgba(6, 19, 38, 0.18)");
+            cachedMistGrad.addColorStop(1, "rgba(6, 19, 38, 0.08)");
+        }
+        ctx.fillStyle = cachedMistGrad;
+        ctx.fillRect(0, standTop, canvasW, standH);
     }
 
     function drawArena() {
         if (!screens.match.classList.contains("active")) return;
         const g = getGoalRect();
-        ctx.clearRect(0, 0, canvasW, canvasH);
-
-        // 1. Night Sky & Stadium Stands
-        const skyGrad = ctx.createLinearGradient(0, 0, 0, g.bottom);
-        skyGrad.addColorStop(0, "#030917");
-        skyGrad.addColorStop(1, "#0b1e3d");
-        ctx.fillStyle = skyGrad;
-        ctx.fillRect(0, 0, canvasW, g.bottom + 10);
-
-        // Stadium Floodlights
-        const drawFloodlight = (x) => {
-            const rad = ctx.createRadialGradient(x, 12, 2, x, 12, canvasW * 0.28);
-            rad.addColorStop(0, "rgba(255,255,235,0.45)");
-            rad.addColorStop(0.35, "rgba(186,230,253,0.10)");
-            rad.addColorStop(1, "rgba(0,0,0,0)");
-            ctx.fillStyle = rad;
-            ctx.fillRect(0, 0, canvasW, g.bottom + 60);
-        };
-        drawFloodlight(canvasW * 0.16);
-        drawFloodlight(canvasW * 0.84);
-
-        // Crowd tiers
-        ctx.fillStyle = "#081429";
-        ctx.fillRect(0, g.top - 16, canvasW, g.height + 16);
-        for (let i = 0; i < 90; i++) {
-            const cx = ((i * 53) % canvasW);
-            const cy = g.top - 8 + ((i * 19) % (g.height + 4));
-            ctx.fillStyle = i % 5 === 0 ? "rgba(245,158,11,0.35)" : i % 3 === 0 ? "rgba(56,189,248,0.28)" : "rgba(255,255,255,0.16)";
-            ctx.fillRect(cx, cy, 3, 3);
-        }
-
-        // Stadium perimeter ad-boards behind goal line
         const boardH = Math.max(12, Math.min(18, canvasH * 0.04));
-        ctx.fillStyle = "#071326";
-        ctx.fillRect(0, g.bottom - boardH, canvasW, boardH);
-        ctx.fillStyle = "rgba(16, 185, 129, 0.22)";
-        ctx.fillRect(0, g.bottom - boardH, canvasW, 2);
-        ctx.fillStyle = "rgba(255,255,255,0.28)";
-        ctx.font = "800 8px sans-serif";
-        ctx.textAlign = "center";
-        for (let bx = canvasW * 0.14; bx < canvasW; bx += canvasW * 0.36) {
-            ctx.fillText("PENALTY PULSE", bx, g.bottom - boardH * 0.32);
-        }
 
-        // 2. Emerald Pitch with Perspective Stripes
-        const pitchGrad = ctx.createLinearGradient(0, g.bottom, 0, canvasH);
-        pitchGrad.addColorStop(0, "#14532d");
-        pitchGrad.addColorStop(0.5, "#166534");
-        pitchGrad.addColorStop(1, "#15803d");
-        ctx.fillStyle = pitchGrad;
-        ctx.fillRect(0, g.bottom, canvasW, canvasH - g.bottom);
+        ensureBackdropCache(g, boardH);
+        ctx.clearRect(0, 0, canvasW, canvasH);
+        ctx.drawImage(backdropCanvas, 0, 0, canvasW, canvasH);
 
-        ctx.fillStyle = "rgba(255,255,255,0.038)";
-        const bandH = (canvasH - g.bottom) / 6;
-        for (let b = 0; b < 6; b += 2) {
-            ctx.fillRect(0, g.bottom + b * bandH, canvasW, bandH);
-        }
-
-        // 18-Yard Penalty Area, 6-Yard Goal Area, Goal Line & Penalty Arc ("D")
-        const pitchH = canvasH - g.bottom;
-        const sixYardTopW = g.width * 1.24;
-        const sixYardBotW = g.width * 1.48;
-        const sixYardY = g.bottom + pitchH * 0.32;
-
-        const penBoxTopW = g.width * 1.88;
-        const penBoxBotW = Math.min(canvasW * 1.15, g.width * 2.55);
-        const penBoxY = Math.min(canvasH - 10, g.bottom + pitchH * 0.86);
-
-        ctx.strokeStyle = "rgba(255,255,255,0.72)";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        // Goal line
-        ctx.moveTo(0, g.bottom);
-        ctx.lineTo(canvasW, g.bottom);
-        // 6-yard goal area box
-        ctx.moveTo(g.centerX - sixYardTopW / 2, g.bottom);
-        ctx.lineTo(g.centerX - sixYardBotW / 2, sixYardY);
-        ctx.lineTo(g.centerX + sixYardBotW / 2, sixYardY);
-        ctx.lineTo(g.centerX + sixYardTopW / 2, g.bottom);
-        // 18-yard penalty area box
-        ctx.moveTo(g.centerX - penBoxTopW / 2, g.bottom);
-        ctx.lineTo(g.centerX - penBoxBotW / 2, penBoxY);
-        ctx.lineTo(g.centerX + penBoxBotW / 2, penBoxY);
-        ctx.lineTo(g.centerX + penBoxTopW / 2, g.bottom);
-        ctx.stroke();
-
-        // Penalty Arc ("D") extending below 18-yard box edge if space permits
-        if (penBoxY < canvasH - 4) {
-            ctx.beginPath();
-            ctx.ellipse(g.centerX, penBoxY, g.width * 0.36, Math.max(8, pitchH * 0.11), 0, 0, Math.PI);
-            ctx.stroke();
-        }
-
-        // Penalty Spot with crisp grass wear ring
-        ctx.fillStyle = "rgba(0,0,0,0.16)";
-        ctx.beginPath();
-        ctx.ellipse(g.centerX, g.spotY, 12, 5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.ellipse(g.centerX, g.spotY, 5.5, 2.6, 0, 0, Math.PI * 2);
-        ctx.fill();
+        // Mild cheering stadium audience in tiered stands behind goal
+        drawAudience(g, boardH);
 
         // 3. Realistic 3D Goal Net (dense mesh + side depth + back frame)
         const netInsetX = g.width * 0.045;
@@ -1381,122 +1546,552 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function drawGoalkeeper(g) {
-        const base = goalToPixel(0, 0.28, g);
-        let gkX = base.x;
-        let gkY = base.y + Math.sin(animTime * 6) * 2.5;
+        const base = goalToPixel(0, 0.25, g);
+        const readyBob = Math.sin(animTime * 5.2) * 1.8;
+        const readySway = Math.sin(animTime * 2.6) * 2.2;
+        let gkX = base.x + readySway;
+        let gkY = base.y + readyBob;
         let tilt = 0;
+        let diveEase = 0;
+        let diveDir = 0;
 
         if ((phase === "flight" || phase === "post") && pendingResolution) {
             const t = phase === "post" ? 1 : Math.min(1, flightProgress * 1.18);
-            const ease = 1 - Math.pow(1 - t, 2);
+            diveEase = 1 - Math.pow(1 - t, 2);
             const target = goalToPixel(pendingResolution.diveX, pendingResolution.diveY, g);
-            gkX = base.x + (target.x - base.x) * ease;
-            gkY = base.y + (target.y - base.y) * ease;
-            tilt = Math.sign(pendingResolution.diveX) * ease * 1.15;
+            gkX = base.x + (target.x - base.x) * diveEase;
+            gkY = base.y + (target.y - base.y) * diveEase;
+            diveDir = Math.sign(pendingResolution.diveX);
+            tilt = diveDir * diveEase * 1.08;
         }
 
-        const scale = Math.max(0.75, g.height / 160);
+        const scale = Math.max(0.76, g.height / 158);
+        const isBlueKit = activeKeeperTeam?.code === "BR";
+        const gkMain = isBlueKit ? "#0284c7" : "#f59e0b";
+        const gkShade = isBlueKit ? "#0369a1" : "#d97706";
+        const gkTrim = isBlueKit ? "#bae6fd" : "#fef3c7";
+        const skinTone = "#e7b98f";
+
+        // Ground shadow projected on the goal line turf
+        const airLift = Math.max(0, base.y - gkY);
+        const shadowW = (19 + diveEase * 10) * scale;
+        ctx.save();
+        ctx.fillStyle = "rgba(0,0,0,0.32)";
+        ctx.beginPath();
+        ctx.ellipse(gkX, g.bottom + 2, shadowW, Math.max(2.5, 4.8 * scale - airLift * 0.03), 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
         ctx.save();
         ctx.translate(gkX, gkY);
         ctx.rotate(tilt);
         ctx.scale(scale, scale);
 
-        // Shadow
-        ctx.fillStyle = "rgba(0,0,0,0.28)";
-        ctx.beginPath();
-        ctx.ellipse(0, 34, 18, 5, 0, 0, Math.PI * 2);
-        ctx.fill();
+        // Athletic legs, knees & socks
+        const crouch = (1 - diveEase) * 2.5;
+        const kneeSpread = 8 + crouch * 0.6;
+        const lFootX = diveEase > 0.1 ? -7 : -10;
+        const rFootX = diveEase > 0.1 ? 7 : 10;
+        const footY = 30 - crouch * 0.8;
 
-        // Legs
+        // Thighs (shorts & skin)
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
         ctx.strokeStyle = "#0f172a";
-        ctx.lineWidth = 6;
+        ctx.lineWidth = 6.2;
         ctx.beginPath();
-        ctx.moveTo(-6, 12);
-        ctx.lineTo(-9, 30);
-        ctx.moveTo(6, 12);
-        ctx.lineTo(9, 30);
+        ctx.moveTo(-5, 11);
+        ctx.lineTo(-kneeSpread, 20);
+        ctx.moveTo(5, 11);
+        ctx.lineTo(kneeSpread, 20);
         ctx.stroke();
 
-        // Torso (distinct GK neon/gold jersey)
-        ctx.fillStyle = activeKeeperTeam?.code === "BR" ? "#0284c7" : "#f59e0b";
-        ctx.beginPath();
-        ctx.roundRect(-12, -14, 24, 28, 5);
-        ctx.fill();
-
-        // Arms & Gloves
-        ctx.strokeStyle = activeKeeperTeam?.code === "BR" ? "#0284c7" : "#f59e0b";
+        // Knees & calves (socks)
+        ctx.strokeStyle = gkShade;
         ctx.lineWidth = 5;
         ctx.beginPath();
-        ctx.moveTo(-12, -8);
-        ctx.lineTo(-26, -18);
-        ctx.moveTo(12, -8);
-        ctx.lineTo(26, -18);
+        ctx.moveTo(-kneeSpread, 20);
+        ctx.lineTo(lFootX, footY);
+        ctx.moveTo(kneeSpread, 20);
+        ctx.lineTo(rFootX, footY);
         ctx.stroke();
 
+        // Sock top bands
+        ctx.strokeStyle = gkTrim;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-kneeSpread - 2, 21.5);
+        ctx.lineTo(-kneeSpread + 2.5, 21.5);
+        ctx.moveTo(kneeSpread - 2.5, 21.5);
+        ctx.lineTo(kneeSpread + 2, 21.5);
+        ctx.stroke();
+
+        // Football cleats/boots
+        ctx.fillStyle = "#0f172a";
+        ctx.beginPath();
+        ctx.ellipse(lFootX - 1.5, footY + 1.5, 5, 2.7, -0.15, 0, Math.PI * 2);
+        ctx.ellipse(rFootX + 1.5, footY + 1.5, 5, 2.7, 0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = gkTrim;
+        ctx.fillRect(lFootX - 3, footY + 0.5, 3, 1.4);
+        ctx.fillRect(rFootX, footY + 0.5, 3, 1.4);
+
+        // Shorts
+        ctx.fillStyle = "#0f172a";
+        ctx.beginPath();
+        ctx.roundRect(-11, 6, 22, 10, 3);
+        ctx.fill();
+        ctx.strokeStyle = gkTrim;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-10.5, 7);
+        ctx.lineTo(-10.5, 15);
+        ctx.moveTo(10.5, 7);
+        ctx.lineTo(10.5, 15);
+        ctx.stroke();
+
+        // Sculpted GK Torso Jersey
+        ctx.fillStyle = gkMain;
+        ctx.beginPath();
+        ctx.moveTo(-12.5, -13);
+        ctx.quadraticCurveTo(0, -16, 12.5, -13);
+        ctx.lineTo(10.5, 8);
+        ctx.lineTo(-10.5, 8);
+        ctx.closePath();
+        ctx.fill();
+
+        // Jersey side shading & V-collar
+        ctx.fillStyle = gkShade;
+        ctx.fillRect(-11.2, -11, 3.2, 18);
+        ctx.fillRect(8, -11, 3.2, 18);
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-4.5, -14.2);
+        ctx.lineTo(0, -9.5);
+        ctx.lineTo(4.5, -14.2);
+        ctx.stroke();
+
+        // Subtle GK crest & chest band
+        ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+        ctx.beginPath();
+        ctx.arc(5.5, -6, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Long-sleeve Arms & Detailed Padded Gloves
+        const armExtend = diveEase * 7;
+        const lHandX = -22 - (diveDir < 0 ? armExtend : armExtend * 0.3);
+        const lHandY = -12 - (diveEase > 0.1 ? 10 : Math.sin(animTime * 4) * 1.5);
+        const rHandX = 22 + (diveDir > 0 ? armExtend : armExtend * 0.3);
+        const rHandY = -12 - (diveEase > 0.1 ? 10 : Math.cos(animTime * 4) * 1.5);
+
+        ctx.strokeStyle = gkMain;
+        ctx.lineWidth = 4.8;
+        ctx.beginPath();
+        ctx.moveTo(-11.5, -10.5);
+        ctx.quadraticCurveTo(-17, -7, lHandX, lHandY);
+        ctx.moveTo(11.5, -10.5);
+        ctx.quadraticCurveTo(17, -7, rHandX, rHandY);
+        ctx.stroke();
+
+        // Wrist straps + Authentic Multi-Finger Goalkeeper Gloves
+        const drawGlove = (hx, hy, dir) => {
+            ctx.save();
+            ctx.translate(hx, hy);
+            ctx.rotate(dir * 0.24);
+
+            // Inner thumb angled toward center
+            ctx.fillStyle = "#f1f5f9";
+            ctx.strokeStyle = "#1e293b";
+            ctx.lineWidth = 0.85;
+            ctx.beginPath();
+            ctx.roundRect(dir < 0 ? 2.6 : -6.2, -5.2, 3.6, 2.2, 1.1);
+            ctx.fill();
+            ctx.stroke();
+
+            // 4 separate padded fingers (index, middle, ring, pinky scaled naturally)
+            const fingerSpecs = [
+                { x: -3.9, w: 1.75, h: 3.7, tip: 1.2 },
+                { x: -1.95, w: 1.85, h: 4.4, tip: 1.3 },
+                { x: 0.1, w: 1.85, h: 4.2, tip: 1.3 },
+                { x: 2.15, w: 1.75, h: 3.3, tip: 1.1 }
+            ];
+            if (dir < 0) fingerSpecs.reverse();
+            for (let f = 0; f < fingerSpecs.length; f++) {
+                const fn = fingerSpecs[f];
+                const fx = fn.x;
+                const fy = -5.2 - fn.h;
+                ctx.fillStyle = "#ffffff";
+                ctx.beginPath();
+                ctx.roundRect(fx, fy, fn.w, fn.h + 1.2, 0.9);
+                ctx.fill();
+                ctx.stroke();
+
+                // Latex grip fingertip accent
+                ctx.fillStyle = gkMain;
+                ctx.beginPath();
+                ctx.roundRect(fx + 0.2, fy + 0.2, fn.w - 0.4, fn.tip, 0.5);
+                ctx.fill();
+            }
+
+            // Broad structured palm base
+            ctx.fillStyle = "#f8fafc";
+            ctx.beginPath();
+            ctx.roundRect(-4.3, -5.8, 8.6, 5.2, 1.6);
+            ctx.fill();
+            ctx.stroke();
+
+            // Subtle palm pad seam & heel grip
+            ctx.fillStyle = "rgba(148, 163, 184, 0.28)";
+            ctx.beginPath();
+            ctx.roundRect(-2.8, -4.4, 5.6, 2.6, 0.9);
+            ctx.fill();
+
+            // Athletic wrist cuff & strap
+            ctx.fillStyle = "#0f172a";
+            ctx.beginPath();
+            ctx.roundRect(-3.5, -1.2, 7.0, 3.0, 1.0);
+            ctx.fill();
+            ctx.fillStyle = gkMain;
+            ctx.fillRect(-2.6, -0.3, 5.2, 1.2);
+
+            ctx.restore();
+        };
+        drawGlove(lHandX, lHandY, -1);
+        drawGlove(rHandX, rHandY, 1);
+
+        // Neck, Ears & Smoothly Shaded Face + Styled Athletic Hair
+        const neckGrad = ctx.createLinearGradient(0, -18, 0, -13);
+        neckGrad.addColorStop(0, "#cf9b70");
+        neckGrad.addColorStop(1, skinTone);
+        ctx.fillStyle = neckGrad;
+        ctx.fillRect(-2.5, -18, 5, 5);
+
+        // Ears
+        ctx.fillStyle = "#dca97d";
+        ctx.beginPath();
+        ctx.ellipse(-7.7, -23.1, 1.35, 2.1, 0, 0, Math.PI * 2);
+        ctx.ellipse(7.7, -23.1, 1.35, 2.1, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Smooth radial facial skin shading (no harsh 2-tone split)
+        const faceGrad = ctx.createRadialGradient(-1.4, -25.0, 1.2, 0, -23.5, 8.2);
+        faceGrad.addColorStop(0, "#f4cba5");
+        faceGrad.addColorStop(0.62, skinTone);
+        faceGrad.addColorStop(1, "#cb9569");
+        ctx.fillStyle = faceGrad;
+        ctx.beginPath();
+        ctx.ellipse(0, -23.5, 7.4, 7.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Natural swept athletic hairstyle with sideburns & textured fringe
+        ctx.fillStyle = "#241d19";
+        ctx.beginPath();
+        ctx.moveTo(-7.5, -24.2);
+        ctx.quadraticCurveTo(-8.1, -28.6, -5.2, -30.7);
+        ctx.quadraticCurveTo(-1.2, -33.0, 3.6, -31.6);
+        ctx.quadraticCurveTo(7.9, -30.2, 7.5, -24.2);
+        // Tapered temples & swept forehead fringe
+        ctx.lineTo(6.7, -23.6);
+        ctx.quadraticCurveTo(6.2, -26.8, 3.5, -27.4);
+        ctx.quadraticCurveTo(0.4, -26.4, -2.4, -27.9);
+        ctx.quadraticCurveTo(-5.6, -27.4, -6.7, -23.6);
+        ctx.closePath();
+        ctx.fill();
+
+        // Soft top hair highlight for depth
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(-3.8, -29.8);
+        ctx.quadraticCurveTo(0.2, -31.2, 4.2, -29.4);
+        ctx.stroke();
+
+        // Determined eyebrows
+        ctx.strokeStyle = "#241d19";
+        ctx.lineWidth = 1.05;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(-4.4, -25.1);
+        ctx.lineTo(-1.6, -24.7);
+        ctx.moveTo(4.4, -25.1);
+        ctx.lineTo(1.6, -24.7);
+        ctx.stroke();
+
+        // Realistic eyes (sclera + dark iris)
         ctx.fillStyle = "#ffffff";
         ctx.beginPath();
-        ctx.arc(-27, -19, 5, 0, Math.PI * 2);
-        ctx.arc(27, -19, 5, 0, Math.PI * 2);
+        ctx.ellipse(-2.7, -23.6, 1.35, 0.85, 0, 0, Math.PI * 2);
+        ctx.ellipse(2.7, -23.6, 1.35, 0.85, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Head
-        ctx.fillStyle = "#f1c27d";
+        ctx.fillStyle = "#0f172a";
         ctx.beginPath();
-        ctx.arc(0, -22, 8, 0, Math.PI * 2);
+        ctx.arc(-2.65, -23.6, 0.72, 0, Math.PI * 2);
+        ctx.arc(2.65, -23.6, 0.72, 0, Math.PI * 2);
         ctx.fill();
 
+        // Subtle nose shadow & focused mouth line
+        ctx.strokeStyle = "rgba(138, 84, 52, 0.55)";
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(0, -23.6);
+        ctx.lineTo(-0.3, -21.7);
+        ctx.lineTo(0.5, -21.5);
+        ctx.stroke();
+
+        ctx.strokeStyle = "rgba(124, 62, 45, 0.7)";
+        ctx.lineWidth = 0.95;
+        ctx.beginPath();
+        ctx.moveTo(-1.6, -19.6);
+        ctx.quadraticCurveTo(0, -19.3, 1.6, -19.6);
+        ctx.stroke();
+
+        ctx.restore();
+    }
+
+    // 12 icosahedral pentagon directions on a unit sphere for authentic 3D-projected football panels
+    const BALL_PHI = (1 + Math.sqrt(5)) / 2;
+    const BALL_PENTAGONS = (() => {
+        const raw = [
+            [0, 1, BALL_PHI], [0, -1, BALL_PHI], [0, 1, -BALL_PHI], [0, -1, -BALL_PHI],
+            [1, BALL_PHI, 0], [-1, BALL_PHI, 0], [1, -BALL_PHI, 0], [-1, -BALL_PHI, 0],
+            [BALL_PHI, 0, 1], [-BALL_PHI, 0, 1], [BALL_PHI, 0, -1], [-BALL_PHI, 0, -1]
+        ];
+        return raw.map(([x, y, z]) => {
+            const len = Math.hypot(x, y, z);
+            return [x / len, y / len, z / len];
+        });
+    })();
+
+    function rotateSpherePoint(pt, rx, ry, rz) {
+        let [x, y, z] = pt;
+        // Rotate around X (topspin / tumble)
+        const cx = Math.cos(rx), sx = Math.sin(rx);
+        const y1 = y * cx - z * sx;
+        const z1 = y * sx + z * cx;
+        y = y1;
+        z = z1;
+        // Rotate around Y (sidespin / curl)
+        const cy = Math.cos(ry), sy = Math.sin(ry);
+        const x2 = x * cy + z * sy;
+        const z2 = -x * sy + z * cy;
+        x = x2;
+        z = z2;
+        // Rotate around Z (roll)
+        const cz = Math.cos(rz), sz = Math.sin(rz);
+        return [x * cz - y * sz, x * sz + y * cz, z];
+    }
+
+    function drawFootballSphere(bx, by, radius, rx, ry, rz) {
+        ctx.save();
+        ctx.translate(bx, by);
+
+        // Clip all panels strictly inside spherical boundary
+        ctx.beginPath();
+        ctx.arc(0, 0, radius, 0, Math.PI * 2);
+        ctx.clip();
+
+        // 3D lit leather base gradient
+        const baseGrad = ctx.createRadialGradient(
+            -radius * 0.34,
+            -radius * 0.36,
+            radius * 0.12,
+            0,
+            0,
+            radius * 1.05
+        );
+        baseGrad.addColorStop(0, "#ffffff");
+        baseGrad.addColorStop(0.55, "#e2e8f0");
+        baseGrad.addColorStop(0.86, "#94a3b8");
+        baseGrad.addColorStop(1, "#475569");
+        ctx.fillStyle = baseGrad;
+        ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+
+        // Project 12 pentagon centers & seam network
+        const projected = BALL_PENTAGONS.map((pt) => rotateSpherePoint(pt, rx, ry, rz));
+
+        // Draw subtle hexagon seam lines connecting adjacent front-facing pentagons
+        ctx.strokeStyle = "rgba(30, 41, 59, 0.36)";
+        ctx.lineWidth = Math.max(0.75, radius * 0.085);
+        for (let i = 0; i < projected.length; i++) {
+            const a = projected[i];
+            if (a[2] < -0.25) continue;
+            for (let j = i + 1; j < projected.length; j++) {
+                const b = projected[j];
+                if (b[2] < -0.25) continue;
+                const d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+                if (d < 1.15) {
+                    ctx.beginPath();
+                    ctx.moveTo(a[0] * radius * 0.94, a[1] * radius * 0.94);
+                    ctx.lineTo(b[0] * radius * 0.94, b[1] * radius * 0.94);
+                    ctx.stroke();
+                }
+            }
+        }
+
+        // Draw dark pentagon patches foreshortened by sphere curvature
+        for (let i = 0; i < projected.length; i++) {
+            const [px, py, pz] = projected[i];
+            if (pz <= -0.15) continue;
+
+            const patchR = radius * 0.33 * Math.max(0.25, Math.sqrt(Math.max(0, 1 - (px * px + py * py) * 0.45)));
+            const ang = Math.atan2(py, px);
+            const squash = Math.max(0.28, pz);
+
+            ctx.save();
+            ctx.translate(px * radius * 0.92, py * radius * 0.92);
+            ctx.rotate(ang);
+            ctx.scale(squash, 1);
+
+            ctx.beginPath();
+            for (let v = 0; v < 5; v++) {
+                const va = (v * Math.PI * 2) / 5 + rz * 0.35;
+                const vx = Math.cos(va) * patchR;
+                const vy = Math.sin(va) * patchR;
+                if (v === 0) ctx.moveTo(vx, vy);
+                else ctx.lineTo(vx, vy);
+            }
+            ctx.closePath();
+
+            const patchAlpha = Math.min(1, (pz + 0.15) * 1.15);
+            ctx.fillStyle = `rgba(15, 23, 42, ${(0.92 * patchAlpha).toFixed(2)})`;
+            ctx.fill();
+            ctx.strokeStyle = `rgba(255, 255, 255, ${(0.22 * patchAlpha).toFixed(2)})`;
+            ctx.lineWidth = Math.max(0.6, radius * 0.05);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // Glossy top-left specular highlight
+        const specGrad = ctx.createRadialGradient(
+            -radius * 0.36,
+            -radius * 0.38,
+            radius * 0.04,
+            -radius * 0.3,
+            -radius * 0.32,
+            radius * 0.55
+        );
+        specGrad.addColorStop(0, "rgba(255, 255, 255, 0.52)");
+        specGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+        ctx.fillStyle = specGrad;
+        ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+
+        ctx.restore();
+
+        // Crisp rim stroke
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(bx, by, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.lineWidth = Math.max(1, radius * 0.11);
+        ctx.stroke();
         ctx.restore();
     }
 
     function drawBall(g) {
         let bx = g.centerX;
         let by = g.spotY;
-        let radius = Math.max(6.5, canvasW * 0.012);
-        let shadowY = g.spotY + 3;
-        let spin = 0;
+        const baseRadius = Math.max(7.2, canvasW * 0.0135);
+        let radius = baseRadius;
+        let shadowY = g.spotY + 3.5;
+        let shadowScale = 1;
+        let spinRx = 0.35;
+        let spinRy = 0.25;
+        let spinRz = 0.15;
 
         if ((phase === "flight" || phase === "post") && pendingResolution) {
-            const t = phase === "post" ? 1 : flightProgress;
             const target = goalToPixel(pendingResolution.actualX, pendingResolution.actualY, g);
-            bx = g.centerX + (target.x - g.centerX) * t;
-            const arc = Math.sin(t * Math.PI) * (g.height * 0.22);
-            by = g.spotY + (target.y - g.spotY) * t - arc;
-            if (phase === "post" && pendingResolution.outcome === "saved") {
-                bx += Math.sign(pendingResolution.diveX || 1) * 18;
-                by += 16;
+            const curveSign = Math.sign(pendingResolution.actualX) || 1;
+            const shotPower = pendingResolution.power || 0.7;
+            const spinRate = 10 + shotPower * 16;
+
+            if (phase === "flight") {
+                const t = flightProgress;
+                const arc = Math.sin(t * Math.PI) * (g.height * 0.22);
+                const curl = Math.sin(t * Math.PI) * (pendingResolution.actualX * g.width * 0.045);
+                bx = g.centerX + (target.x - g.centerX) * t - curl;
+                by = g.spotY + (target.y - g.spotY) * t - arc;
+                shadowY = g.spotY + (g.bottom - g.spotY) * t;
+                shadowScale = Math.max(0.55, 1 - t * 0.35);
+                radius = baseRadius * (1 - t * 0.34);
+
+                spinRx = 0.35 - t * spinRate * 1.15;
+                spinRy = 0.25 + t * curveSign * spinRate * 0.95;
+                spinRz = 0.15 + t * curveSign * spinRate * 0.55;
+
+                // Crisp motion-spin trail during shot flight
+                const trailSteps = 4;
+                for (let s = trailSteps; s >= 1; s--) {
+                    const tt = Math.max(0, t - s * 0.032);
+                    const tArc = Math.sin(tt * Math.PI) * (g.height * 0.22);
+                    const tCurl = Math.sin(tt * Math.PI) * (pendingResolution.actualX * g.width * 0.045);
+                    const tx = g.centerX + (target.x - g.centerX) * tt - tCurl;
+                    const ty = g.spotY + (target.y - g.spotY) * tt - tArc;
+                    const tr = baseRadius * (1 - tt * 0.34) * (1 - s * 0.11);
+                    ctx.save();
+                    ctx.fillStyle = `rgba(226, 232, 240, ${(0.14 - s * 0.025).toFixed(3)})`;
+                    ctx.beginPath();
+                    ctx.arc(tx, ty, Math.max(1.5, tr), 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.restore();
+                }
+            } else {
+                // Smooth post-impact physics (no teleport/freeze)
+                const postT = Math.min(1, (postDuration - postTimer) / Math.max(0.1, postDuration));
+                const easeOut = 1 - Math.pow(1 - postT, 2);
+                radius = baseRadius * 0.66;
+                shadowY = g.bottom + 2;
+                shadowScale = 0.72;
+
+                if (pendingResolution.outcome === "saved") {
+                    const deflectDir = Math.sign(pendingResolution.diveX || pendingResolution.actualX || 1);
+                    bx = target.x + deflectDir * 36 * easeOut;
+                    const bounce = Math.abs(Math.sin(postT * Math.PI * 1.4)) * 12 * (1 - postT);
+                    by = target.y + (g.bottom - target.y + 8) * easeOut - bounce;
+                    spinRx = 0.35 - spinRate * (1.15 + postT * 0.55);
+                    spinRy = 0.25 + curveSign * spinRate * (0.95 - postT * 0.3);
+                    spinRz = 0.15 + deflectDir * postT * 4.5;
+                } else if (pendingResolution.woodwork) {
+                    const bounceDir = pendingResolution.outcomeDetail === "crossbar" ? 0.35 : -Math.sign(pendingResolution.actualX || 1);
+                    bx = target.x + bounceDir * 44 * easeOut;
+                    by = target.y + 38 * easeOut - Math.sin(postT * Math.PI) * 14;
+                    spinRx = 0.35 - spinRate * (1.15 + postT * 0.9);
+                    spinRy = 0.25 + bounceDir * postT * 6;
+                    spinRz = 0.15 + bounceDir * postT * 5;
+                } else if (pendingResolution.outcome === "miss") {
+                    bx = target.x + Math.sign(pendingResolution.actualX || 0) * 18 * easeOut;
+                    by = target.y + Math.max(8, (g.bottom - target.y) * 0.45) * easeOut;
+                    spinRx = 0.35 - spinRate * (1.15 + postT * 0.45);
+                    spinRy = 0.25 + curveSign * spinRate * (0.95 + postT * 0.3);
+                    spinRz = 0.15 + curveSign * spinRate * 0.6;
+                } else {
+                    // Goal: settle softly down inside net
+                    bx = target.x + pendingResolution.actualX * 4 * easeOut;
+                    by = target.y + Math.max(0, (g.bottom - 5 - target.y) * 0.45) * easeOut;
+                    spinRx = 0.35 - spinRate * (1.15 + postT * 0.22);
+                    spinRy = 0.25 + curveSign * spinRate * (0.95 + postT * 0.18);
+                    spinRz = 0.15 + curveSign * spinRate * 0.55;
+                }
             }
-            shadowY = g.spotY + (g.bottom - g.spotY) * t;
-            radius = radius * (1 - t * 0.35);
-            spin = t * 14;
         }
 
-        ctx.fillStyle = "rgba(0,0,0,0.35)";
+        // Pitch shadow under ball
+        ctx.fillStyle = "rgba(0,0,0,0.34)";
         ctx.beginPath();
-        ctx.ellipse(bx, shadowY, radius * 1.1, radius * 0.4, 0, 0, Math.PI * 2);
+        ctx.ellipse(bx, shadowY, radius * 1.15 * shadowScale, radius * 0.42 * shadowScale, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.save();
-        ctx.translate(bx, by);
-        ctx.rotate(spin);
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.arc(0, 0, radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = "#1e293b";
-        ctx.lineWidth = 1.3;
-        ctx.stroke();
-        ctx.fillStyle = "#0f172a";
-        ctx.beginPath();
-        ctx.arc(0, 0, radius * 0.34, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        drawFootballSphere(bx, by, radius, spinRx, spinRy, spinRz);
     }
 
     function drawTaker(g) {
         if (!activeTaker || !activeTakerTeam) return;
-        const startX = g.centerX - (activeTaker.preferredFoot === "L" ? -28 : 28);
+        const isLefty = activeTaker.preferredFoot === "L";
+        const footSign = isLefty ? -1 : 1; // +1 right-footed approaches from left
+        const startX = g.centerX - footSign * 28;
         const startY = Math.min(canvasH - 6, g.spotY + 46);
-        const kickX = g.centerX - (activeTaker.preferredFoot === "L" ? -12 : 12);
+        const kickX = g.centerX - footSign * 12;
         const kickY = g.spotY + 12;
 
         let t = 0;
@@ -1505,55 +2100,174 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const px = startX + (kickX - startX) * t;
         const py = startY + (kickY - startY) * t;
-        const scale = Math.max(0.85, Math.min(1.25, canvasH / 420));
+        const scale = Math.max(0.86, Math.min(1.26, canvasH / 415));
+        const leanAngle = phase === "runup"
+            ? footSign * 0.06
+            : (phase === "flight" || phase === "post")
+                ? -footSign * 0.12
+                : 0;
+
+        const primary = activeTakerTeam.colors.primary;
+        const secondary = activeTakerTeam.colors.secondary;
+        const shortsColor = activeTakerTeam.colors.shorts;
+        const socksColor = activeTakerTeam.colors.socks || primary;
+        const skinTone = "#e7b98f";
 
         ctx.save();
         ctx.translate(px, py);
         ctx.scale(scale, scale);
 
-        // Shorts
-        ctx.fillStyle = activeTakerTeam.colors.shorts;
-        ctx.fillRect(-10, 6, 20, 12);
+        // Ground shadow beneath shooter
+        ctx.fillStyle = "rgba(0, 0, 0, 0.32)";
+        ctx.beginPath();
+        ctx.ellipse(0, 32.5, 14, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
 
-        // Legs (running stride)
+        ctx.rotate(leanAngle);
+
+        // Dynamic leg stride during runup + kicking follow-through on strike
         const stride = phase === "runup" ? Math.sin(runupProgress * 18) * 6 : 0;
-        ctx.strokeStyle = "#f1c27d";
-        ctx.lineWidth = 5;
+        const followKick = (phase === "flight" || phase === "post")
+            ? Math.min(1, phase === "post" ? 1 : flightProgress * 3.5) * 9
+            : 0;
+
+        const leftStrideY = isLefty ? (-followKick + stride) : -stride;
+        const rightStrideY = !isLefty ? (-followKick - stride) : stride;
+
+        // Exposed thighs/knees + Football Socks + Cleats
+        const drawLeg = (hipX, kneeX, footX, yShift, isKickFoot) => {
+            const kneeY = 20 + yShift * 0.45;
+            const ankleY = 30 + yShift * 0.85;
+
+            // Upper leg (skin)
+            ctx.strokeStyle = skinTone;
+            ctx.lineWidth = 5.4;
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(hipX, 15);
+            ctx.lineTo(kneeX, kneeY);
+            ctx.stroke();
+
+            // Lower leg (football sock)
+            ctx.strokeStyle = socksColor;
+            ctx.lineWidth = 5.2;
+            ctx.beginPath();
+            ctx.moveTo(kneeX, kneeY);
+            ctx.lineTo(footX, ankleY);
+            ctx.stroke();
+
+            // Sock cuff stripe
+            ctx.strokeStyle = secondary;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(kneeX - 2.3, kneeY + 1.2);
+            ctx.lineTo(kneeX + 2.3, kneeY + 1.2);
+            ctx.stroke();
+
+            // Cleat/Boot
+            ctx.fillStyle = isKickFoot ? "#0f172a" : "#1e293b";
+            ctx.beginPath();
+            ctx.ellipse(footX + (isKickFoot ? footSign * 1.2 : 0), ankleY + 1.6, 4.4, 2.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = secondary;
+            ctx.fillRect(footX - 1.5, ankleY + 0.6, 3, 1.3);
+        };
+
+        drawLeg(-5.2, -5.8, -6.2, leftStrideY, isLefty);
+        drawLeg(5.2, 5.8, 6.2, rightStrideY, !isLefty);
+
+        // Tailored Shorts with side trim
+        ctx.fillStyle = shortsColor;
         ctx.beginPath();
-        ctx.moveTo(-5, 18);
-        ctx.lineTo(-6, 30 + stride);
-        ctx.moveTo(5, 18);
-        ctx.lineTo(6, 30 - stride);
+        ctx.roundRect(-11.5, 6, 23, 12, 3);
+        ctx.fill();
+        ctx.strokeStyle = secondary;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(-11, 7);
+        ctx.lineTo(-11, 17);
+        ctx.moveTo(11, 7);
+        ctx.lineTo(11, 17);
         ctx.stroke();
 
-        // Jersey Back (Exact National Team Colors + Clamped Shirt Name & Number)
-        ctx.fillStyle = activeTakerTeam.colors.primary;
-        ctx.strokeStyle = activeTakerTeam.colors.secondary;
-        ctx.lineWidth = 1.5;
-        // Sleeves
+        // Arms & hands (swing during run-up, counter-balance during strike)
+        const armSwing = phase === "runup" ? Math.sin(runupProgress * 18) * 5 : 0;
+        const lArmLift = (phase === "flight" || phase === "post") && !isLefty ? -7 : armSwing;
+        const rArmLift = (phase === "flight" || phase === "post") && isLefty ? -7 : -armSwing;
+
+        const drawArm = (sx, ex, ey) => {
+            // Bare forearm
+            ctx.strokeStyle = skinTone;
+            ctx.lineWidth = 4.2;
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(sx, -11);
+            ctx.lineTo(ex, ey);
+            ctx.stroke();
+            // Hand
+            ctx.fillStyle = skinTone;
+            ctx.beginPath();
+            ctx.arc(ex, ey, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+        };
+        drawArm(-17, -21, -2 + lArmLift);
+        drawArm(17, 21, -2 - rArmLift);
+
+        // Jersey Sleeves
+        ctx.fillStyle = primary;
+        ctx.strokeStyle = secondary;
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.roundRect(-21, -21, 7, 13, 3);
-        ctx.roundRect(14, -21, 7, 13, 3);
+        ctx.roundRect(-21, -21, 7, 12, 3);
+        ctx.roundRect(14, -21, 7, 12, 3);
         ctx.fill();
         ctx.stroke();
 
-        // Torso
+        // Tapered Athletic Jersey Back
         ctx.beginPath();
-        ctx.roundRect(-16, -22, 32, 30, 5);
+        ctx.moveTo(-15.5, -21.5);
+        ctx.quadraticCurveTo(0, -24, 15.5, -21.5);
+        ctx.lineTo(13, 7.5);
+        ctx.lineTo(-13, 7.5);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
 
+        // Subtle collar & shoulder shading
+        ctx.fillStyle = "rgba(0, 0, 0, 0.14)";
+        ctx.fillRect(-13.5, -18, 2.8, 24);
+        ctx.fillRect(10.7, -18, 2.8, 24);
+        ctx.strokeStyle = secondary;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, -22.5, 5, 0.1, Math.PI - 0.1);
+        ctx.stroke();
+
+        // Shirt Name & Number
         ctx.fillStyle = activeTakerTeam.colors.text;
         ctx.textAlign = "center";
         ctx.font = "900 4.8px sans-serif";
-        ctx.fillText(activeTaker.shirtName, 0, -12, 28);
+        ctx.fillText(activeTaker.shirtName, 0, -12, 26);
         ctx.font = "900 13px sans-serif";
         ctx.fillText(String(activeTaker.shirtNumber), 0, 2.5);
 
-        // Head
+        // Neck & Head with realistic hair silhouette (facing goal)
+        ctx.fillStyle = skinTone;
+        ctx.fillRect(-2.5, -26, 5, 4);
+        // Ears
+        ctx.beginPath();
+        ctx.arc(-7.6, -30.5, 1.8, 0, Math.PI * 2);
+        ctx.arc(7.6, -30.5, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+        // Head base
+        ctx.beginPath();
+        ctx.arc(0, -31, 7.6, 0, Math.PI * 2);
+        ctx.fill();
+        // Back-of-head hair crown
         ctx.fillStyle = "#1e293b";
         ctx.beginPath();
-        ctx.arc(0, -30, 8, 0, Math.PI * 2);
+        ctx.arc(0, -31.8, 7.8, Math.PI * 0.88, Math.PI * 2.12);
+        ctx.quadraticCurveTo(0, -27.5, -7.2, -29.2);
         ctx.fill();
 
         ctx.restore();
@@ -1577,32 +2291,40 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!match || finishingMatchId === match.matchId) return;
         finishingMatchId = match.matchId;
 
-        updateScoreboard();
-        const pTeam = DB.getTeamByCode(match.playerTeamCode);
-        const aTeam = DB.getTeamByCode(match.aiTeamCode);
-        const won = match.winner === "player";
+        const completedMatchSnapshot = match;
+        const pTeam = DB.getTeamByCode(completedMatchSnapshot.playerTeamCode);
+        const aTeam = DB.getTeamByCode(completedMatchSnapshot.aiTeamCode);
+        const won = completedMatchSnapshot.winner === "player";
 
         let wc = profileState.activeWorldCup;
-        if (match.mode === "world_cup" && wc && wc.status === "active") {
-            wc = Engine.advanceWorldCupTournament(wc, won, match.playerScore, match.aiScore);
+        if (completedMatchSnapshot.mode === "world_cup" && wc && wc.status === "active") {
+            wc = Engine.advanceWorldCupTournament(wc, won, completedMatchSnapshot.playerScore, completedMatchSnapshot.aiScore);
             profileState.activeWorldCup = wc;
         }
 
-        applyMatchLocally(match, wc);
+        // Update stats in memory immediately without synchronous localStorage JSON serialization
+        applyMatchLocally(completedMatchSnapshot, wc, false);
 
-        let xpEarned = match.mode === "world_cup"
+        const xpEarned = completedMatchSnapshot.mode === "world_cup"
             ? (wc && wc.status !== "active"
                 ? 50 + (wc.status === "champion" ? 5 : wc.currentStageIndex) * 50
                 : 0)
             : (won ? 100 : 30);
 
-        // Populate and display the after-game modal IMMEDIATELY without waiting on network/DB I/O
-        document.getElementById("res-kicker").textContent = match.isSuddenDeath
-            ? `${match.stageName.toUpperCase()} • SUDDEN DEATH (${match.playerKicks.length} KICKS)`
-            : `${match.stageName.toUpperCase()} • FULL TIME`;
+        // Populate and display the after-game modal IMMEDIATELY without waiting on network/DB/storage I/O
+        const resultCardEl = document.getElementById("ps-result-card");
+        const isChampion = completedMatchSnapshot.mode === "world_cup" && wc?.status === "champion";
+        if (resultCardEl) {
+            resultCardEl.classList.remove("is-victory", "is-defeat", "is-champion");
+            resultCardEl.classList.add(isChampion ? "is-champion" : won ? "is-victory" : "is-defeat");
+        }
+
+        document.getElementById("res-kicker").textContent = completedMatchSnapshot.isSuddenDeath
+            ? `${completedMatchSnapshot.stageName.toUpperCase()} • SUDDEN DEATH (${completedMatchSnapshot.playerKicks.length} KICKS)`
+            : `${completedMatchSnapshot.stageName.toUpperCase()} • FULL TIME`;
         document.getElementById("res-headline").textContent =
-            match.mode === "world_cup" && wc?.status === "champion"
-                ? "🏆 WORLD CUP CHAMPIONS!"
+            isChampion
+                ? "WORLD CUP CHAMPIONS!"
                 : won
                     ? "VICTORY!"
                     : "DEFEAT";
@@ -1611,8 +2333,8 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("res-ai-flag").innerHTML = Flags.getFlagSvg(aTeam.code);
         document.getElementById("res-player-name").textContent = pTeam.name;
         document.getElementById("res-ai-name").textContent = aTeam.name;
-        document.getElementById("res-player-score").textContent = match.playerScore;
-        document.getElementById("res-ai-score").textContent = match.aiScore;
+        document.getElementById("res-player-score").textContent = completedMatchSnapshot.playerScore;
+        document.getElementById("res-ai-score").textContent = completedMatchSnapshot.aiScore;
 
         const renderTimelineRow = (code, kicks) => `
             <div class="ps-res-tl-row">
@@ -1620,29 +2342,30 @@ document.addEventListener("DOMContentLoaded", () => {
                 <div class="ps-res-tl-kicks">
                     ${kicks.map((k) => {
                         const surname = k.shooterName.split(" ").pop();
-                        const mark = k.outcome === "goal" ? "✓" : "✕";
-                        return `<span class="ps-kick-chip ${k.outcome === "goal" ? "goal" : ""}">${mark} ${surname}</span>`;
+                        const mark = k.outcome === "goal" ? "✓" : k.outcome === "saved" ? "🧤" : "✕";
+                        const chipCls = k.outcome === "goal" ? "goal" : k.outcome === "saved" ? "saved" : "";
+                        return `<span class="ps-kick-chip ${chipCls}">${mark} ${surname}</span>`;
                     }).join("")}
                 </div>
             </div>
         `;
         document.getElementById("res-timeline").innerHTML =
-            renderTimelineRow(pTeam.shortCode, match.playerKicks) +
-            renderTimelineRow(aTeam.shortCode, match.aiKicks);
+            renderTimelineRow(pTeam.shortCode, completedMatchSnapshot.playerKicks) +
+            renderTimelineRow(aTeam.shortCode, completedMatchSnapshot.aiKicks);
 
-        const goalsCount = match.playerKicks.filter((k) => k.outcome === "goal").length;
-        const gkSavesCount = match.aiKicks.filter((k) => k.outcome === "saved").length;
+        const goalsCount = completedMatchSnapshot.playerKicks.filter((k) => k.outcome === "goal").length;
+        const gkSavesCount = completedMatchSnapshot.aiKicks.filter((k) => k.outcome === "saved").length;
         const renderResultBadges = (xpVal) => {
             document.getElementById("res-badges").innerHTML = `
-                <span class="ps-badge-pill">GOALS: ${goalsCount}/${match.playerKicks.length}</span>
-                <span class="ps-badge-pill">GK SAVES: ${gkSavesCount}/${match.aiKicks.length}</span>
+                <span class="ps-badge-pill">GOALS: ${goalsCount}/${completedMatchSnapshot.playerKicks.length}</span>
+                <span class="ps-badge-pill">GK SAVES: ${gkSavesCount}/${completedMatchSnapshot.aiKicks.length}</span>
                 ${xpVal > 0 ? `<span class="ps-badge-pill">+${xpVal} XP</span>` : ""}
             `;
         };
         renderResultBadges(xpEarned);
 
         const primaryBtn = document.getElementById("btn-res-primary");
-        if (match.mode === "world_cup") {
+        if (completedMatchSnapshot.mode === "world_cup") {
             primaryBtn.textContent = wc?.status === "active" ? "NEXT KNOCKOUT ROUND ↗" : "VIEW TOURNAMENT BRACKET";
             primaryBtn.onclick = () => {
                 wcSelectedTab = profileState.activeWorldCup?.currentStageIndex || 0;
@@ -1654,21 +2377,27 @@ document.addEventListener("DOMContentLoaded", () => {
             primaryBtn.onclick = () => {
                 startMatch({
                     mode: "quick",
-                    playerTeamCode: match.playerTeamCode,
-                    aiTeamCode: match.aiTeamCode,
-                    aiDifficulty: match.aiDifficulty,
+                    playerTeamCode: completedMatchSnapshot.playerTeamCode,
+                    aiTeamCode: completedMatchSnapshot.aiTeamCode,
+                    aiDifficulty: completedMatchSnapshot.aiDifficulty,
                     stageKey: null,
                     stageName: "Quick Match"
                 });
             };
         }
 
-        renderResumeBanner();
+        // Paint aftergame modal immediately before background storage/API/menu-banner work
         showScreen("result");
+
+        // Defer localStorage serialization & off-screen DOM updates until after modal paints
+        setTimeout(() => {
+            saveLocalProfile(profileState);
+            updateScoreboard();
+            renderResumeBanner();
+        }, 0);
 
         // Persist match stats, World Cup bracket, and XP in the background without blocking UI
         if (currentUser) {
-            const completedMatchSnapshot = match;
             window.GamingSession.fetch(`${API_PS}/match/complete`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -1717,11 +2446,26 @@ document.addEventListener("DOMContentLoaded", () => {
             ? `@${currentUser.username} (SYNCED)`
             : "GUEST (LOCAL)";
 
+        const winRate = s.matchesPlayed > 0 ? Math.round((s.matchWins / s.matchesPlayed) * 100) : 0;
         document.getElementById("stats-kpis").innerHTML = `
-            <div class="ps-kpi"><strong>${s.matchWins}/${s.matchesPlayed}</strong><span>MATCH WINS</span></div>
-            <div class="ps-kpi"><strong>${s.goals} / ${s.misses} / ${s.shotsSavedByOpponent}</strong><span>GOALS / MISS / SAVED</span></div>
-            <div class="ps-kpi"><strong>${s.conversionRate}% • ${s.saveRate}%</strong><span>CONV % • GK SAVE %</span></div>
-            <div class="ps-kpi"><strong>${s.longestScoringStreak} (🏆 ${s.worldCupTitles})</strong><span>BEST STREAK • WC</span></div>
+            <div class="ps-kpi">
+                <strong>${s.matchWins}/${s.matchesPlayed}</strong>
+                <span>MATCH WINS (${winRate}%)</span>
+                <div class="ps-kpi-bar"><i style="width:${winRate}%"></i></div>
+            </div>
+            <div class="ps-kpi">
+                <strong>${s.goals} / ${s.misses} / ${s.shotsSavedByOpponent}</strong>
+                <span>GOALS / MISS / SAVED</span>
+            </div>
+            <div class="ps-kpi">
+                <strong>${s.conversionRate}% • ${s.saveRate}%</strong>
+                <span>CONV % • GK SAVE %</span>
+                <div class="ps-kpi-bar"><i style="width:${Math.min(100, s.conversionRate)}%"></i></div>
+            </div>
+            <div class="ps-kpi">
+                <strong>${s.longestScoringStreak} (🏆 ${s.worldCupTitles})</strong>
+                <span>BEST STREAK • WC</span>
+            </div>
         `;
 
         const list = Object.values(profileState.playerStats || {}).sort((a, b) => b.goals - a.goals || b.shots - a.shots);

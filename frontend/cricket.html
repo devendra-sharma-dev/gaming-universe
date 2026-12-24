@@ -2611,7 +2611,7 @@ async function awardCricketXp(amount) {
         const res = await window.GamingSession.fetch(`${origin}/api/v1/games/cricket/award-xp`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ xpEarned: amount, runs: G.runs || 0, sixes: G.sixes || 0 })
+            body: JSON.stringify({ xpEarned: amount })
         });
         if (res.ok) {
             const body = await res.json();

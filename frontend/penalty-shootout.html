@@ -68,15 +68,23 @@
 
                 <div class="ps-mode-grid">
                     <button type="button" class="ps-mode-btn ps-mode-quick" id="btn-mode-quick">
-                        <span class="ps-mode-badge">SINGLE MATCH</span>
+                        <div class="ps-mode-head">
+                            <span class="ps-mode-badge">SINGLE MATCH</span>
+                            <span class="ps-mode-icon" aria-hidden="true">⚽</span>
+                        </div>
                         <strong>QUICK MATCH</strong>
                         <span class="ps-mode-desc">Select your nation &amp; opponent. 5-kick shootout + sudden death.</span>
+                        <span class="ps-mode-cta">ENTER PITCH →</span>
                     </button>
 
                     <button type="button" class="ps-mode-btn ps-mode-wc" id="btn-mode-wc">
-                        <span class="ps-mode-badge">R32 KNOCKOUT</span>
+                        <div class="ps-mode-head">
+                            <span class="ps-mode-badge">R32 KNOCKOUT</span>
+                            <span class="ps-mode-icon" aria-hidden="true">🏆</span>
+                        </div>
                         <strong>WORLD CUP</strong>
                         <span class="ps-mode-desc">Pick your nation &amp; enter a seeded 32-team bracket from R32 to the Final.</span>
+                        <span class="ps-mode-cta">ROAD TO FINAL →</span>
                     </button>
                 </div>
 
@@ -250,7 +258,7 @@
 
         <!-- SCREEN 5: MATCH RESULT MODAL (ZERO-SCROLL) -->
         <section id="screen-result" class="ps-screen" aria-label="Match Result">
-            <div class="ps-result-card">
+            <div class="ps-result-card" id="ps-result-card">
                 <div class="ps-res-header">
                     <span class="ps-result-kicker" id="res-kicker">FULL TIME</span>
                     <h2 id="res-headline">VICTORY!</h2>
@@ -331,19 +339,23 @@
                 </div>
                 <div class="ps-rules-grid">
                     <div class="ps-rule-box">
-                        <strong>1. AIM &amp; POWER METER</strong>
+                        <span class="ps-rule-num">01</span>
+                        <strong>AIM &amp; POWER METER</strong>
                         <p>Tap inside the goal to aim (defaults to center). Hold <b>SHOOT</b> or <b>Space</b> to charge power. Release inside the green sweet spot for an optimal strike; over-holding risks blazing wide or over!</p>
                     </div>
                     <div class="ps-rule-box">
-                        <strong>2. PLAYER RATINGS &amp; SKILL</strong>
+                        <span class="ps-rule-num">02</span>
+                        <strong>PLAYER RATINGS &amp; SKILL</strong>
                         <p>Higher <code>penaltyRating</code> widens the green timing window and tightens accuracy tolerance without guaranteeing goals.</p>
                     </div>
                     <div class="ps-rule-box">
-                        <strong>3. GOALKEEPING</strong>
+                        <span class="ps-rule-num">03</span>
+                        <strong>GOALKEEPING</strong>
                         <p>Tap inside the goal before the timer runs out to choose your dive direction and height. Guessing the right side or nearby zone creates real save chances.</p>
                     </div>
                     <div class="ps-rule-box">
-                        <strong>4. STANDARD SHOOTOUT RULES</strong>
+                        <span class="ps-rule-num">04</span>
+                        <strong>STANDARD SHOOTOUT RULES</strong>
                         <p>First shooter is drawn randomly. Up to 5 penalties each—match ends immediately if a comeback is impossible, or enters sudden death if tied after 5.</p>
                     </div>
                 </div>

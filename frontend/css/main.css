@@ -3630,28 +3630,6 @@ body.lb-modal-open {
     box-shadow: inset 0 0 0 1px rgba(0, 210, 255, 0.42);
 }
 
-.lb-game-picker {
-    margin-left: auto;
-    min-width: 220px;
-}
-
-.lb-game-picker[hidden] {
-    display: none;
-}
-
-.lb-game-picker select {
-    width: 100%;
-    height: 38px;
-    padding: 0 12px;
-    border-radius: 10px;
-    border: 1px solid rgba(0, 210, 255, 0.35);
-    background: rgba(4, 15, 28, 0.92);
-    color: #ffffff;
-    font-size: 13px;
-    font-weight: 700;
-    cursor: pointer;
-}
-
 .lb-page-body {
     display: flex;
     flex-direction: column;
@@ -3821,11 +3799,6 @@ body.lb-modal-open {
         padding-top: 136px;
     }
 
-    .lb-game-picker {
-        margin-left: 0;
-        width: 100%;
-    }
-
     .lb-col-level {
         width: 68px;
     }
@@ -3899,19 +3872,13 @@ body.lb-modal-open {
 
 .lb-table-toolbar {
     display: flex;
-    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
     gap: 12px;
     padding: 18px 20px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     background: rgba(255, 255, 255, 0.025);
-}
-
-.lb-toolbar-title-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
 }
 
 .lb-table-title {
@@ -3920,14 +3887,6 @@ body.lb-modal-open {
     font-weight: 900;
     letter-spacing: -0.01em;
     color: #ffffff;
-}
-
-.lb-toolbar-filters {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
 }
 
 .lb-card .lb-page-body {
